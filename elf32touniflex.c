@@ -64,7 +64,7 @@ int rcslog()
 
     timestamp = time(NULL);
     ts = localtime(&timestamp);
-    sprintf(rcs, "elf32touniflex %2.2d-%2.2d-%4.4d %2.2d:%2.2d",
+    sprintf(rcs, "elf32touniflex %2.2d-%2.2d-%4.4d %2.2d:%2.2d\n",
         ts->tm_mday, ts->tm_mon+1, ts->tm_year+1900,
         ts->tm_hour, ts->tm_min);
 
@@ -119,12 +119,12 @@ int isbss(Elf32_Shdr *sect)
 }
 
 // fixup rodata section offset to account for data, rodata.str and rodata being merged
-void fixup_rodata_offsets(Elf32_Rela *rarray, int n, Elf32_Sym *symbols, int rodataindex, int dataoffset)
+void fixup_rodata_offsets(Elf32_Rela *rarray, int n, Elf32_Sym *symbols, int rodataindex, int rodataoffset)
 {
 	int i;
 	int targetsection;
 	
-  if (verbose) fprintf(stderr, "fixup_rodata_offsets targetting rodata[%d] using offset: %08x\n", rodataindex,dataoffset);
+  if (verbose) fprintf(stderr, "fixup_rodata_offsets targetting rodata[%d] using offset: %08x\n", rodataindex,rodataoffset);
 	for(i=0; i<n; i++)
 	{
 		int symindex = ELF32_R_SYM(ntohl(rarray[i].r_info));
@@ -143,7 +143,7 @@ void fixup_rodata_offsets(Elf32_Rela *rarray, int n, Elf32_Sym *symbols, int rod
 				// rodata offsets need to be adjusted so they are relative to data (we dont have rodata in Uniflex)
 				if (targetsection == rodataindex)
 				{
-					rarray[i].r_addend = htonl(ntohl(rarray[i].r_addend) + dataoffset);
+					rarray[i].r_addend = htonl(ntohl(rarray[i].r_addend) + rodataoffset);
           
 					if (verbose) fprintf(stderr, "%08x: targets rodata[%d]: fixing addend: %08x\n", ntohl(rarray[i].r_offset), rodataindex, ntohl(rarray[i].r_addend));
 				}
@@ -478,20 +478,20 @@ int exportlocals = 0;
 		datacpy(ph_fd, fd, i);
 	}
 	// these 2 sections get merged into .data
+	if (rodataindex > 0)
+	{
+		crp = lseek(ph_fd, 0, SEEK_CUR);
+		if (verbose) fprintf(stderr, "rodata section at %08llx\n", crp);
+		lseek(fd, ntohl(sect[rodataindex].sh_offset), SEEK_SET);
+		i = ntohl(sect[rodataindex].sh_size);
+		datacpy(ph_fd, fd, i);
+	}
 	if (rodatastringindex > 0)
 	{
 		crp = lseek(ph_fd, 0, SEEK_CUR);
 		if (verbose) fprintf(stderr, "rodata.str section at %08llx\n", crp);
 		lseek(fd, ntohl(sect[rodatastringindex].sh_offset), SEEK_SET);
 		i = ntohl(sect[rodatastringindex].sh_size);
-		datacpy(ph_fd, fd, i);
-	}
-		if (rodataindex > 0)
-	{
-		crp = lseek(ph_fd, 0, SEEK_CUR);
-		if (verbose) fprintf(stderr, "rodata section at %08llx\n", crp);
-		lseek(fd, ntohl(sect[rodataindex].sh_offset), SEEK_SET);
-		i = ntohl(sect[rodataindex].sh_size);
 		datacpy(ph_fd, fd, i);
 	}
 
@@ -517,11 +517,12 @@ int exportlocals = 0;
 		read(fd, rarray, ntohl(sect[relatextindex].sh_size));
 		n = ntohl(sect[relatextindex].sh_size) / ntohl(sect[relatextindex].sh_entsize);
 		
-		int offset_adjust = 0;
+		// anything referencing rodata.str or rodata needs to be adjusted
+    int offset_adjust = 0;
 		if (dataindex > 0) offset_adjust += ntohl(sect[dataindex].sh_size);
-		fixup_rodata_offsets(rarray, n, symbols, rodatastringindex, offset_adjust);
-		if (rodatastringindex > 0) offset_adjust += ntohl(sect[rodatastringindex].sh_size);
 		fixup_rodata_offsets(rarray, n, symbols, rodataindex, offset_adjust);
+		if (rodataindex > 0) offset_adjust += ntohl(sect[rodataindex].sh_size);
+		fixup_rodata_offsets(rarray, n, symbols, rodatastringindex, offset_adjust);
 		
 		qsort(rarray, n, sizeof(Elf32_Rela), relacompare);
 		reloccount += n;
@@ -542,11 +543,12 @@ int exportlocals = 0;
 		read(fd, rarray, ntohl(sect[reladataindex].sh_size));
 		n = ntohl(sect[reladataindex].sh_size) / ntohl(sect[reladataindex].sh_entsize);
 		
+		// anything referencing rodata.str or rodata needs to be adjusted
 		int offset_adjust = 0;
 		if (dataindex > 0) offset_adjust += ntohl(sect[dataindex].sh_size);
-		fixup_rodata_offsets(rarray, n, symbols, rodatastringindex, offset_adjust);
-		if (rodatastringindex > 0) offset_adjust += ntohl(sect[rodatastringindex].sh_size);
 		fixup_rodata_offsets(rarray, n, symbols, rodataindex, offset_adjust);
+		if (rodataindex > 0) offset_adjust += ntohl(sect[rodataindex].sh_size);
+		fixup_rodata_offsets(rarray, n, symbols, rodatastringindex, offset_adjust);
 		
 		qsort(rarray, n, sizeof(Elf32_Rela), relacompare);
 		reloccount += n;
@@ -569,11 +571,12 @@ int exportlocals = 0;
 		read(fd, rarray, ntohl(sect[relarodataindex].sh_size));
 		n = ntohl(sect[relarodataindex].sh_size) / ntohl(sect[relarodataindex].sh_entsize);
 		
+		// anything referencing rodata.str or rodata needs to be adjusted
 		int offset_adjust = 0;
 		if (dataindex > 0) offset_adjust += ntohl(sect[dataindex].sh_size);
-		fixup_rodata_offsets(rarray, n, symbols, rodatastringindex, offset_adjust);
-		if (rodatastringindex > 0) offset_adjust += ntohl(sect[rodatastringindex].sh_size);
 		fixup_rodata_offsets(rarray, n, symbols, rodataindex, offset_adjust);
+		if (rodataindex > 0) offset_adjust += ntohl(sect[rodataindex].sh_size);
+		fixup_rodata_offsets(rarray, n, symbols, rodatastringindex, offset_adjust);
 		
 		qsort(rarray, n, sizeof(Elf32_Rela), relacompare);
 		reloccount += n;
@@ -581,7 +584,6 @@ int exportlocals = 0;
 		int dataoffset = 0;
 		if (textindex > 0) dataoffset += ntohl(sect[textindex].sh_size);
 		if (dataindex > 0) dataoffset += ntohl(sect[dataindex].sh_size);
-		if (rodatastringindex > 0) dataoffset += ntohl(sect[rodatastringindex].sh_size);
 		len += emitreloc(ph_fd, rarray, n, symbols, sect, rodataindex, dataoffset);
 
 		free(rarray);
@@ -674,19 +676,12 @@ int exportlocals = 0;
 			{
 				sym.segment = htons(SEGDATA);
 				typename = "DATA";
-    
-        // rodata.str is after data
-        if (targetsection == rodatastringindex)
-        {
-          if (dataindex > 0) sym.offset = htonl(ntohl(sym.offset) + ntohl(sect[dataindex].sh_size));
-        }
-        else
-        // rodata is after rodata.str
-        if (targetsection == rodataindex)
-        {
-          if (dataindex > 0) sym.offset = htonl(ntohl(sym.offset) + ntohl(sect[dataindex].sh_size));
-          if (rodatastringindex > 0) sym.offset = htonl(ntohl(sym.offset) + ntohl(sect[rodatastringindex].sh_size));
-        }
+
+        if (isrodata(&sect[targetsection]))
+				{
+					// rodata is after data
+					sym.offset = htonl(ntohl(sym.offset) + ntohl(sect[dataindex].sh_size));
+				}
 			}
 			else
 			if (isbss(&sect[targetsection]))
@@ -722,6 +717,7 @@ int exportlocals = 0;
  if (commentindex > 0)
  {
     if (verbose==2) fprintf(stderr, "comment section at %08llx\n", crp);
+    // appears to start with a \0 so skip it
     lseek(fd, ntohl(sect[commentindex].sh_offset) + 1, SEEK_SET);
     i = ntohl(sect[commentindex].sh_size) - 1;
     datacpy(ph_fd, fd, i);
