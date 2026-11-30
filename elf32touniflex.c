@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <time.h>
 #include <ctype.h>
 #include <memory.h>
 #include <libgen.h>
@@ -53,6 +54,21 @@ void datacpy(int dst, int src, int len)
 		write(dst, buffer, n);
 		len -= n;
 	}
+}
+
+char rcs[64];
+int rcslog()
+{
+  time_t timestamp;
+  struct tm *ts;
+
+    timestamp = time(NULL);
+    ts = localtime(&timestamp);
+    sprintf(rcs, "elf32touniflex %2.2d-%2.2d-%4.4d %2.2d:%2.2d",
+        ts->tm_mday, ts->tm_mon+1, ts->tm_year+1900,
+        ts->tm_hour, ts->tm_min);
+
+  return strlen(rcs);
 }
 
 int relacompare(const void *a, const void *b)
@@ -395,8 +411,10 @@ int exportlocals = 0;
 
 	ph.datasize = htonl(n);
 
+  // comment starts with a \0 so skip past it
 	int commentindex = findnamedsect(".comment", sect, ntohs(eh.e_shnum));
-	ph.commentsize = htons(ntohl(sect[commentindex].sh_size));
+	if (commentindex > 0) ph.commentsize = htons(ntohl(sect[commentindex].sh_size) - 1);
+	ph.rcssize = htons(rcslog());
 	ph.namesize = htons(strlen(basename(outputname)));
 
 	n = 0;
@@ -701,14 +719,28 @@ int exportlocals = 0;
 
 	// any comments
 	crp = lseek(ph_fd, 0, SEEK_CUR);
-	if (verbose) fprintf(stderr, "comment section at %08llx\n", crp);
-	lseek(fd, ntohl(sect[commentindex].sh_offset), SEEK_SET);
-	i = ntohl(sect[commentindex].sh_size);
-	datacpy(ph_fd, fd, i);
+ if (commentindex > 0)
+ {
+    if (verbose==2) fprintf(stderr, "comment section at %08llx\n", crp);
+    lseek(fd, ntohl(sect[commentindex].sh_offset) + 1, SEEK_SET);
+    i = ntohl(sect[commentindex].sh_size) - 1;
+    datacpy(ph_fd, fd, i);
+    if (verbose)
+    {
+      char comm[128];
+      crp = lseek(ph_fd, -i, SEEK_CUR);
+      read(ph_fd, comm, i);
+      fprintf(stderr, "comment: '%s'\n", comm);
+    }
+  }
+  
+	// RCS section
+	write(ph_fd, rcs, strlen(rcs));
+ if (verbose) fprintf(stderr, "rcs: '%s'\n", rcs);
 	
 	// name  (max 11 chars..)
 	write(ph_fd, basename(outputname), strlen(basename(outputname)));
- if (verbose) fprintf(stderr, "'%s'\n", basename(outputname));
+ if (verbose) fprintf(stderr, "name: '%s'\n", basename(outputname));
 
 	// update header with final values
 	lseek(ph_fd, 0, SEEK_SET);
@@ -725,6 +757,7 @@ int exportlocals = 0;
 		fprintf(stderr, "relocsize = %08x\n", ntohl(ph.relocsize));
 		fprintf(stderr, "symbolsize = %08x\n", ntohl(ph.symbolsize));
 		fprintf(stderr, "commentsize = %08x\n", ntohs(ph.commentsize));
+		fprintf(stderr, "rcssize = %8.8x\n", ntohs(ph.rcssize));
 		fprintf(stderr, "namesize = %08x\n", ntohs(ph.namesize));
 	}
 
