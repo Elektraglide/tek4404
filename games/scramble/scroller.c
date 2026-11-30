@@ -654,7 +654,7 @@ short cellx;
             }
         }
         else /* animate */
-        if (starptr->state == 30)
+        if (starptr->state == 60)
         {
             cellmap[starptr->cy][starptr->cx] = 18;
 
@@ -665,7 +665,7 @@ short cellx;
                 starptr->state = -1;
         }
         else  /* reap */
-        if (starptr->state == 60)
+        if (starptr->state == 120)
         {
             cellmap[starptr->cy][starptr->cx] = EMPTY;
 
@@ -974,7 +974,7 @@ char *argv[];
     /* clear sky */
     memset(thestars, 0, sizeof(thestars));
     for (i = 0; i < 32; i++)
-        thestars[i].state = 255 - i * 4;
+        thestars[i].state = 255 - (i>>2) * 16;
 
     /* animate it */
     while(1)
