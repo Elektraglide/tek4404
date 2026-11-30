@@ -459,6 +459,7 @@ int exportlocals = 0;
 		i = ntohl(sect[dataindex].sh_size);
 		datacpy(ph_fd, fd, i);
 	}
+	// these 2 sections get merged into .data
 	if (rodatastringindex > 0)
 	{
 		crp = lseek(ph_fd, 0, SEEK_CUR);
