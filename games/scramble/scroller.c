@@ -19,6 +19,7 @@ Skip setting srcpoint.xy since its rarely is not 0,0
 */
 
 #define PIX2CELL(A) ((A)>>4)
+#define CELL2PIX(A) ((A)<<4)
 
 #define INT2FIX(A)  ((A)<<8)
 #define FIX2INT(A)  ((A)>>8)
@@ -59,6 +60,7 @@ struct BBCOM bb;
 int pindex;
 int scrolldir = 1;
 struct POINT page;
+fixed pfx, pfdir;
 
 /* frame timing using SIGMILLI, so we use a fixedpoint to be able to advance by 33.3ms each frame */
 #define ALARMFRAC 4
@@ -137,8 +139,16 @@ int sig;
     struct POINT p;
     int i;
 
+    if (sig == SIGINT)
+        printf("*** SIGINT ***\n");
+    if (sig == SIGQUIT)
+        printf("*** SIGQUIT ***\n");
+    if (sig == SIGTERM)
+        printf("*** SIGTERM ***\n");
+    if (sig == SIGADDR)
+        printf("*** SIGADDR ***\n");
     if (sig == SIGALRM)
-        printf("*** Watchdog ***\n");
+        printf("*** SIGALRM ***\n");
 
     p.x = p.y = 0;
     SetViewport(&p);
@@ -148,8 +158,11 @@ int sig;
 
     stty(fdtty, &orig_term_settings);
 
-    for (i = 1; i < 16; i++)
-        printf("frame[%2d]: render(%d) busywait(%d) frametime(%d) alarmtime(%d)\n", i, busywaitstart[i] - rendertimes[i], times[i] - busywaitstart[i], times[i] - times[i-1], alarmtimes[i]);
+    if (sig != SIGADDR)
+    {
+        for (i = 1; i < 16; i++)
+            printf("frame[%2d]: render(%d) busywait(%d) frametime(%d) alarmtime(%d)\n", i, busywaitstart[i] - rendertimes[i], times[i] - busywaitstart[i], times[i] - times[i - 1], alarmtimes[i]);
+    }
 
     exit(2);
 }
@@ -406,6 +419,16 @@ int cellx,celly;
     }
 }
 
+void draw_cell2(x, y, cellx, celly)
+int x, y;
+int cellx, celly;
+{
+#ifdef DEBUG
+    printf("draw_cell2(%d, %d, %d,%d)\n", x, y, cellx, celly);
+#endif
+    draw_cell(x, y, cellx, celly);
+}
+
 void fillcol(x,y,cellx)
 int x,y;
 int cellx;
@@ -587,45 +610,74 @@ star thestars[32];
 void twinklies(cellx)
 short cellx;
 {
-    short i;
-    star* starptr = thestars;
+    register short i, spawncount;
+    register star* starptr = thestars;
 
-    i = 32;
+    spawncount = 0;
+    i = 16;
     while (--i >= 0)
     {
-        if (starptr->state == 2)
-        {
-            cellmap[starptr->cy][starptr->cx] = EMPTY;
-
-// FIXME need to draw
-
-            starptr->state++;
-        }
-        else
-        if (starptr->state == 1)
-        {
-            cellmap[starptr->cy][starptr->cx] = 12;
-            starptr->state++;
-        }
-        else
-        if (starptr->state++ > 128)
+        /* create */
+        if (starptr->state == 0)
         {
             static unsigned char x, y, z, a = 1;
 
             unsigned char t;
-            
+
+            /* generate a random position */
             t = x ^ (x << 4); x = y; y = z; z = a; a = z ^ t ^ (z >> 1) ^ (t << 1);
-            starptr->cx = cellx + (a & 31);
+            starptr->cx = cellx + 40 - (a & 31);
             t = x ^ (x << 4); x = y; y = z; z = a; a = z ^ t ^ (z >> 1) ^ (t << 1);
             starptr->cy = a & 31;
-            if (a < MAPHEIGHT && cellmap[starptr->cy][starptr->cx] == EMPTY)
-            {
-                printf("pos = %d, %d\n", starptr->cx, starptr->cy);
 
-                cellmap[starptr->cy][starptr->cx] = 27;
-                starptr->state = 1;
+            if (spawncount > 100)
+            {
+                /* a random time in the future */
+                starptr->state = 128 + starptr->cy;
+            }
+            else
+            /* if its valid, a star is born */
+            if (starptr->cy < MAPHEIGHT && cellmap[starptr->cy][starptr->cx] == EMPTY)
+            {
+                cellmap[starptr->cy][starptr->cx] = 17;
+
+                /* where is this cell onscreen? */
+                if (starptr->cx > cellx)
+                    draw_cell2(CELL2PIX(starptr->cx) - FIX2INT(pfx) + page.x, page.y + CELL2PIX(starptr->cy), starptr->cx, starptr->cy);
+
+                spawncount++;
+            }
+            else
+            {
+                /* have another go at getting a valid position */
+                starptr->state = -1;
             }
         }
+        else /* animate */
+        if (starptr->state == 30)
+        {
+            cellmap[starptr->cy][starptr->cx] = 18;
+
+            /* where is this cell onscreen? */
+            if (starptr->cx > cellx)
+                draw_cell2(CELL2PIX(starptr->cx) - FIX2INT(pfx) + page.x, page.y + CELL2PIX(starptr->cy), starptr->cx, starptr->cy);
+            else
+                starptr->state = -1;
+        }
+        else  /* reap */
+        if (starptr->state == 60)
+        {
+            cellmap[starptr->cy][starptr->cx] = EMPTY;
+
+            /* where is this cell onscreen? */
+            if (starptr->cx > cellx)
+                draw_cell2(CELL2PIX(starptr->cx) - FIX2INT(pfx) + page.x, page.y + CELL2PIX(starptr->cy), starptr->cx, starptr->cy);
+
+            /* recycle */
+            starptr->state = -1;
+        }
+
+        starptr->state++;
 
         starptr++;
     }
@@ -777,7 +829,6 @@ int argc;
 char *argv[];
 {
     register int ret, i, col;
-    fixed pfx,pfdir;
     struct POINT origin,p2;
     struct RECT r;
     float angle;
@@ -799,7 +850,9 @@ char *argv[];
     new_term_settings.sg_flag |= CBREAK;
     new_term_settings.sg_flag &= ~ECHO;
     stty(fdtty, &new_term_settings);
-
+    
+    /* cleanup on exit */
+    signal(SIGADDR, sh_int);
     signal(SIGINT, sh_int);
     signal(SIGTERM, sh_int);
     signal(SIGMILLI, sh_timer);
@@ -897,7 +950,7 @@ char *argv[];
     decode((struct groundslice *)landdat, (struct groundslice*)landdat2 - 2);
 
     /* calc an offset from which we will draw */
-    drawmap = (char *)cellmap + (MAPHEIGHT - DRAWHEIGHT) * MAPWIDTH;
+    drawmap = (unsigned char *)cellmap + (MAPHEIGHT - DRAWHEIGHT) * MAPWIDTH;
 
     /* playfield start position */
     pfx = INT2FIX(0);
@@ -918,6 +971,11 @@ char *argv[];
     alarmtime = (EGetTime() + 250) << ALARMFRAC;
     ESetAlarm((alarmtime >> ALARMFRAC) & 0x7fffffff);
 
+    /* clear sky */
+    memset(thestars, 0, sizeof(thestars));
+    for (i = 0; i < 32; i++)
+        thestars[i].state = 255 - i * 4;
+
     /* animate it */
     while(1)
     {
@@ -930,6 +988,9 @@ char *argv[];
             ret = read(fdtty, inputbuffer, sizeof(inputbuffer));
             if (ret > 0)
             {
+                if (inputbuffer[0] == ' ')
+                    pfdir = pfdir ? INT2FIX(0) : INT2FIX(2);
+
                 if (inputbuffer[0] == 'w')
                     shipy -= 4;
                 if (inputbuffer[0] == 'a')
@@ -974,7 +1035,7 @@ char *argv[];
 
                 /* fill new right column just out of view */
                 bb.rule = bbS;
-                fillcol(col << 4, page.y, cellx + 40);
+                fillcol(CELL2PIX(col), page.y, cellx + 40);
 
                 /* stagger work across frames */
                 remaining_work = 2;
@@ -982,20 +1043,18 @@ char *argv[];
             else
             if (remaining_work == 2)
             {
-                remaining_work = 1;
-
                 /* fill on next page too */
                 col = PIX2CELL(page.x);
                 if (col >= 0)
                 {
-                    fillcol(((16+col) << 4), page.y ^ 512, cellx + 40 );
+                    fillcol(CELL2PIX(16+col), page.y ^ 512, cellx + 40 );
+
+                    remaining_work = 1;
                 }
             }
             else
             if (remaining_work == 1)
             {
-                remaining_work = 0;
-
                 /* fill on next page too */
                 col = PIX2CELL(page.x);
                 if (col >= 0)
@@ -1003,7 +1062,9 @@ char *argv[];
                     /* the region that overlaps far left and far right scroll window position also needs filling */
                     if (col < 16)
                     {
-                        fillcol((col << 4), page.y ^ 512, cellx + 24);
+                        fillcol(CELL2PIX(col), page.y ^ 512, cellx + 24);
+
+                        remaining_work = 0;
                     }
                 }
             }
@@ -1018,7 +1079,7 @@ char *argv[];
 
                 /* fill new right column just out of view */
                 bb.rule = bbS;
-                fillcol(col << 4, page.y, cellx - 1);
+                fillcol(CELL2PIX(col), page.y, cellx - 1);
 
                 /* stagger work across frames */
                 remaining_work = 2;
@@ -1033,12 +1094,12 @@ char *argv[];
                 if (col >= 0)
                 {
                     /* cellx is for x==0, we are 1 cell before */
-                    fillcol(((16 + col) << 4), page.y ^ 512, cellx + 40 - 1);
+                    fillcol(CELL2PIX(16 + col), page.y ^ 512, cellx + 40 - 1);
 
                     /* the region that overlaps far left and far right scroll window position also needs filling */
                     if (col < 16)
                     {
-                        fillcol((col << 4), page.y ^ 512, cellx + 24 - 1);
+                        fillcol(CELL2PIX(col), page.y ^ 512, cellx + 24 - 1);
                     }
                 }
             }
