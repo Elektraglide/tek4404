@@ -562,6 +562,7 @@ int exportlocals = 0;
 		int dataoffset = 0;
 		if (textindex > 0) dataoffset += ntohl(sect[textindex].sh_size);
 		if (dataindex > 0) dataoffset += ntohl(sect[dataindex].sh_size);
+		if (rodatastringindex > 0) dataoffset += ntohl(sect[rodatastringindex].sh_size);
 		len += emitreloc(ph_fd, rarray, n, symbols, sect, rodataindex, dataoffset);
 
 		free(rarray);
