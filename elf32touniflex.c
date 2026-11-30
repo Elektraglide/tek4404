@@ -655,11 +655,19 @@ int exportlocals = 0;
 			{
 				sym.segment = htons(SEGDATA);
 				typename = "DATA";
-				if (isrodata(&sect[targetsection]))
-				{
-					// rodata is after data; how do we know rodata or rodata.str1?
-					sym.offset = htonl(ntohl(sym.offset) + ntohl(sect[dataindex].sh_size));
-				}
+    
+        // rodata.str is after data
+        if (targetsection == rodatastringindex)
+        {
+          if (dataindex > 0) sym.offset = htonl(ntohl(sym.offset) + ntohl(sect[dataindex].sh_size));
+        }
+        else
+        // rodata is after rodata.str
+        if (targetsection == rodataindex)
+        {
+          if (dataindex > 0) sym.offset = htonl(ntohl(sym.offset) + ntohl(sect[dataindex].sh_size));
+          if (rodatastringindex > 0) sym.offset = htonl(ntohl(sym.offset) + ntohl(sect[rodatastringindex].sh_size));
+        }
 			}
 			else
 			if (isbss(&sect[targetsection]))
