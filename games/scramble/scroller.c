@@ -49,6 +49,14 @@ typedef struct
 extern unsigned char landdat[];
 extern unsigned char landdat2[];
 
+FILE* serial;
+#define NORMTEXT "\033[0m"
+#define REDTEXT "\033[91;1m"
+#define GREENTEXT "\033[92;1m"
+#define YELLOWTEXT "\033[93;1m"
+#define BLUETEXT "\033[94;1m"
+#define MAGENTATEXT "\033[95;1m"
+
 int fdtty;
 struct sgttyb orig_term_settings;
 struct sgttyb new_term_settings;
@@ -842,6 +850,8 @@ char *argv[];
 
     /* we need this to resolve symbols in /lib/cmathlib */
     pffinit();
+
+    serial = fopen("/dev/comm", "w");
 
     /* read keyboard */
     fdtty = open(ttyname(fileno(stdin)), O_RDWR);
