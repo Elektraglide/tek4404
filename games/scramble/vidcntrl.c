@@ -37,7 +37,7 @@ void video_selftest(fb, video)
 unsigned char* fb;
 unsigned char* video;
 {
-    register unsigned char* videocntrlptr;
+    register volatile unsigned char* videocntrlptr;
     register unsigned char* dst;
     unsigned char val;
     register short i;
@@ -222,7 +222,19 @@ int samplecount;
     /* wait for end of hblank*/
     while ((*videocntrlptr2 & 0x40) == 0);
 
-    do    /* NB constructed to get a dbra loop */
+    /* the shortest delay at 20MHz is 2us using a single NOP 
+      640px display has a pixel clock of 25.175 MHz => shortest delay we can create is 5.0 pixels
+      dbra loop on 68010 is 10 cycles/loop => 5us => each loop is 12.58 pixels
+
+      BUT  sampling Hblank looks like this: ---HHHHHHHHHHH---HHHHHHHHHHHH---H
+
+      so for a 640px display, each 'H' must be ~50 pixels.. which is not 12.58 pixels..
+
+
+      How do we phase delay sampling runs?
+    */
+
+    do    /* NB constructed to get a dbra loop of 10 cycles / loop, (16 cycles on final) */
     {
         *dst++ = *videocntrlptr;
     } while (--i != -1);
@@ -245,7 +257,7 @@ int samplecount;
     /* wait for end of hblank*/
     while ((*videocntrlptr2 & 0x40) == 0);
 
-    donothing++;
+    asm("nop");
 
     do    /* NB constructed to get a dbra loop */
     {
@@ -270,8 +282,8 @@ int samplecount;
     /* wait for end of hblank*/
     while ((*videocntrlptr2 & 0x40) == 0);
 
-    donothing++;
-    donothing++;
+    asm("nop");
+    asm("nop");
 
     do    /* NB constructed to get a dbra loop */
     {
@@ -297,9 +309,9 @@ int samplecount;
     /* wait for end of hblank*/
     while ((*videocntrlptr2 & 0x40) == 0);
 
-    donothing++;
-    donothing++;
-    donothing++;
+    asm("nop");
+    asm("nop");
+    asm("nop");
 
     do    /* NB constructed to get a dbra loop */
     {
@@ -308,14 +320,14 @@ int samplecount;
 }
 
 void interleaveresults(waveform, t, samplecount)
-unsigned char waveform[5][256];
-unsigned char t[4][64];
+unsigned char waveform[5][1024];
+unsigned char t[4][256];
 int samplecount;
 {
     register short i;
     register unsigned char* dst;
 
-#if 0
+#if 1
     /* build a string we can scrub through */
     dst = waveform[0];
     for (i = 0; i < samplecount; i++)
@@ -328,32 +340,38 @@ int samplecount;
     *dst++ = '\0';
 
     dst = waveform[1];
-    for (i = 0; i < samplecount; i++)
+    for (i = 0; i < samplecount*4; i++)
     {
-        *dst++ = t[0][i] & 0x40 ? 'H' : '-';
+        *dst++ = t[0][i & 255] & 0x40 ? 'H' : '-';
+#if 0
         *dst++ = t[1][i] & 0x40 ? 'H' : '-';
         *dst++ = t[2][i] & 0x40 ? 'H' : '-';
         *dst++ = t[3][i] & 0x40 ? 'H' : '-';
+#endif
     }
     *dst++ = '\0';
 
     dst = waveform[2];
-    for (i = 0; i < samplecount; i++)
+    for (i = 0; i < samplecount*4; i++)
     {
-        *dst++ = t[0][i] & 0x20 ? 'V' : '-';
+        *dst++ = t[0][i & 255] & 0x20 ? 'V' : '-';
+#if 0
         *dst++ = t[1][i] & 0x20 ? 'V' : '-';
         *dst++ = t[2][i] & 0x20 ? 'V' : '-';
         *dst++ = t[3][i] & 0x20 ? 'V' : '-';
+#endif
     }
     *dst++ = '\0';
 
     dst = waveform[3];
-    for (i = 0; i < samplecount; i++)
+    for (i = 0; i < samplecount*4; i++)
     {
+        *dst++ = t[0][i & 255] & 0x10 ? 'A' : '-';
+#if 0
         *dst++ = t[0][i] & 0x10 ? 'A' : '-';
         *dst++ = t[0][i] & 0x10 ? 'A' : '-';
         *dst++ = t[0][i] & 0x10 ? 'A' : '-';
-        *dst++ = t[0][i] & 0x10 ? 'A' : '-';
+#endif
     }
     *dst++ = '\0';
 
@@ -413,9 +431,9 @@ char **argv;
     register unsigned short* fb;
 
     volatile unsigned char* videocntrlptr;
-    unsigned char t[4][64];
-    unsigned char waveform[5][256];
-    int pmem_fd, start,stop, samplecount;
+    unsigned char t[4][256];
+    unsigned char waveform[5][1024];
+    int pmem_fd, start,stop, samplecount, count;
 
     int tty_fd;
     struct sgttyb orig_term_settings,new_term_settings;
@@ -440,7 +458,10 @@ char **argv;
     video_selftest(fb, videocntrlptr);
 
     /* how many samples (times 4) */
-    samplecount = 64;
+    samplecount = 256;
+
+    /* faster faster faster */
+    nice(-20);
 
     start = EGetTime();
 
@@ -462,9 +483,18 @@ char **argv;
 
     stop = EGetTime();
     
-    printf("recorded %d samples in %d ms\n", samplecount, stop - start);
+    printf("recorded %d samples in %d ms\n", samplecount * 4, stop - start);
 
     interleaveresults(waveform, t, samplecount);
+
+    /* could hblank periods */
+    count = 0;
+    for (i = 1; i < 1024; i++)
+    {
+        if (waveform[1][i] == 'H' && waveform[1][i + 1] == '-')
+            count++;
+    }
+    printf("counted %d Hblank periods\n", count);
 
     /* read keyboard */
     tty_fd = open(ttyname(fileno(stdin)), O_RDWR);
@@ -484,10 +514,10 @@ char **argv;
 
         i = getchar();
 
-        if (i == 'a' && start > 0)
-            start--;
-        if (i == 'd' && start < 256-80)
-            start++;
+        if (i == 'a' && start > 5)
+            start -= 5;
+        if (i == 'd' && start < 1024-80)
+            start += 5;
 
         printf("\033[5A");
     }
