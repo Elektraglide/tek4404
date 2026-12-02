@@ -51,11 +51,12 @@ extern unsigned char landdat2[];
 
 FILE* serial;
 #define NORMTEXT "\033[0m"
-#define REDTEXT "\033[91;1m"
+#define REDTEXT "\033[0;91m"
 #define GREENTEXT "\033[92;1m"
 #define YELLOWTEXT "\033[93;1m"
 #define BLUETEXT "\033[94;1m"
 #define MAGENTATEXT "\033[95;1m"
+#define WHITETEXT "\033[1;97m"
 
 int fdtty;
 struct sgttyb orig_term_settings;
@@ -129,6 +130,15 @@ void wait_vblank()
 
     tindex++;
     tindex &= 31;
+}
+
+void wait_button(mesg)
+char* mesg;
+{
+    fprintf(serial, MAGENTATEXT"%s\015\012", mesg);
+
+    while ((GetButtons() & M_LEFT) == 0);
+    while ((GetButtons() & M_LEFT));
 }
 
 void sh_timer(sig)
