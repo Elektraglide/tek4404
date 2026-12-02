@@ -17,6 +17,9 @@ Skip setting srcpoint.xy since its rarely is not 0,0
 
 
 */
+/* for starfield */
+#define STAR1 252 /* handmade tiny dot */
+#define STAR2 12  /* bigger dot */
 
 #define PIX2CELL(A) ((A)>>4)
 #define CELL2PIX(A) ((A)<<4)
@@ -185,6 +188,27 @@ int sig;
     exit(2);
 }
 
+#define BITBLT16 myBitBlt
+
+void myBitBlt(bb)
+struct BBCOM* bb;
+{
+    register unsigned short* dst, * src;
+    register short h = bb->srcform->h - 1;
+    register int inc = bb->destform->inc;
+
+    if (bb->srcform->w == 16)
+    {
+        src = (unsigned short*)bb->srcform->addr;
+        dst = (unsigned short*)(((char*)bb->destform->addr) + (bb->destrect.y * inc) + (bb->destrect.x >> 3));
+        do
+        {
+            *dst = *src++;
+            (char*)dst += inc;
+        } while (--h != -1);
+    }
+}
+
 struct FORM* readtga(filename, w, h)
 char* filename;
 int* w, * h;
@@ -303,7 +327,7 @@ int x, y;
     bb.destrect.w = 16;
     bb.destrect.h = 16;
     bb.halftoneform = NULL;
-    BitBlt(&bb);
+    BITBLT16(&bb);
 }
 
 struct FORM* cache_tile(atlas, x, y)
@@ -387,27 +411,6 @@ int w,h;
     printf("compose_pf: %d %d\n", cw, ch);
 
     asprite->oldx = asprite->oldy = -1;
-}
-
-#define BITBLT16 myBitBlt
-
-void myBitBlt(bb)
-struct BBCOM *bb;
-{
-    register unsigned short* dst, * src;
-    register short h = bb->srcform->h - 1;
-    register int inc = bb->destform->inc;
-
-    if (bb->srcform->w == 16)
-    {
-        src = (unsigned short *)bb->srcform->addr;
-        dst = (unsigned short*)(((char*)bb->destform->addr) + (bb->destrect.y * inc) + (bb->destrect.x >> 3));
-        do
-        {
-            *dst = *src++;
-            (char *)dst += inc;
-        } while (--h != -1);
-    }
 }
 
 void draw_cell(x, y, cellx, celly)
@@ -661,7 +664,7 @@ short cellx;
             /* if its valid, a star is born */
             if (starptr->cy < DRAWHEIGHT && drawmap[starptr->cy * MAPWIDTH + starptr->cx] == EMPTY)
             {
-                drawmap[starptr->cy * MAPWIDTH + starptr->cx] = 12;
+                drawmap[starptr->cy * MAPWIDTH + starptr->cx] = STAR1;
 
 #ifdef DEBUG
                 fprintf(serial, GREENTEXT"%d: spawned pos: %d %d drawn: %d %d cellx: %d dest.xy: %d, %d\015\012"NORMTEXT, starptr - thestars, starptr->cx - cellx, starptr->cy,
@@ -686,9 +689,24 @@ short cellx;
             }
         }
         else /* animate */
-        if (starptr->state == 60)
+        if (starptr->state == 40)
         {
-            drawmap[starptr->cy * MAPWIDTH + starptr->cx] = 12; /* needs a tiny dot */
+            drawmap[starptr->cy * MAPWIDTH + starptr->cx] = STAR2;
+
+#ifdef DEBUG
+            fprintf(serial, BLUETEXT"%d: midaged pos: %d %d drawn: %d %d\015\012"NORMTEXT, starptr - thestars, starptr->cx - cellx, starptr->cy,
+                CELL2PIX(starptr->cx) - FIX2INT(pfx), CELL2PIX(starptr->cy));
+#endif
+            /* where is this cell onscreen? */
+            if (starptr->cx > cellx)
+            {
+                draw_cell2((CELL2PIX(starptr->cx) - FIX2INT(pfx)) + page.x, page.y + CELL2PIX(starptr->cy), starptr->cx, starptr->cy);
+            }
+        }
+        else /* animate */
+        if (starptr->state == 80)
+        {
+            drawmap[starptr->cy * MAPWIDTH + starptr->cx] = STAR1;
 
 #ifdef DEBUG
             fprintf(serial, BLUETEXT"%d: midaged pos: %d %d drawn: %d %d\015\012"NORMTEXT, starptr - thestars, starptr->cx - cellx, starptr->cy,
@@ -967,6 +985,9 @@ char *argv[];
                 tiles[i*28+col] = cache_tile(atlas, col * 16, i * 16);
             }
         }
+        /* handmade dot chr#252 (lower right corner of atlas)  */
+        tiles[9 * 28] = cache_tile(atlas, 27 * 16, 9 * 16);
+
         /* reset to 0,0 so we dont need to set it in general use */
         bb.srcpoint.x = 0;
         bb.srcpoint.y = 0;
@@ -1020,6 +1041,7 @@ char *argv[];
     {
         short fbx, cellx, pixx;
  
+        /* read input */
         gtty(fdtty, &new_term_settings);
         if (new_term_settings.sg_speed & INCHR)
         {
