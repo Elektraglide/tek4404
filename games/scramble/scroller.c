@@ -82,10 +82,10 @@ unsigned char* tenthptr;
 
 #define MAPWIDTH 1024
 #define MAPHEIGHT 29
-#define DRAWHEIGHT 29
+#define DRAWHEIGHT 26
 unsigned char cellmap[MAPHEIGHT][MAPWIDTH];
 unsigned char* drawmap;
-struct FORM* tile[256];
+struct FORM* tiles[256];
 #define EMPTY 16
 #define FILLED 60
 
@@ -292,12 +292,12 @@ int x, y;
     RectBoxDrawX(&r, 1, &bb);
 }
 
-void draw_tile(x, y, tileid)
-int x, y;
+void draw_tile(tileid, x, y)
 int tileid;
+int x, y;
 {
 
-    bb.srcform = tile[tileid];
+    bb.srcform = tiles[tileid];
     bb.destrect.x = x;
     bb.destrect.y = y;
     bb.destrect.w = 16;
@@ -310,16 +310,16 @@ struct FORM* cache_tile(atlas, x, y)
 struct FORM* atlas;
 int x, y;
 {
-    struct FORM* tile;
+    struct FORM* tiles;
 
-    tile = FormCreate(16, 16);
-    if (tile)
+    tiles = FormCreate(16, 16);
+    if (tiles)
     {
         bb.rule = bbS;
         bb.srcform = atlas;
         bb.srcpoint.x = x;
         bb.srcpoint.y = y;
-        bb.destform = tile;
+        bb.destform = tiles;
         bb.destrect.x = 0;
         bb.destrect.y = 0;
         bb.destrect.w = 16;
@@ -328,7 +328,7 @@ int x, y;
         BitBlt(&bb);
     }
 
-    return tile;
+    return tiles;
 }
 
 
@@ -370,8 +370,9 @@ int w,h;
     r.h = h;
     RectDrawX(&r, &bb);
 
-    draw_tile(0, 0, 10);
-    draw_tile(16, 0, 11);
+    /* using chr#10 and chr#11 */
+    draw_tile(10,  0, 0);
+    draw_tile(11,  16, 0);
 #ifdef DEBUG
     draw_bounds(w, h);
 #endif
@@ -388,7 +389,7 @@ int w,h;
     asprite->oldx = asprite->oldy = -1;
 }
 
-#define BITBLT16 myBitBlt
+#define BITBLT16 BitBlt
 
 void myBitBlt(bb)
 struct BBCOM *bb;
@@ -442,7 +443,7 @@ int x, y;
 int cellx, celly;
 {
 #ifdef DEBUG
-    printf("draw_cell2(%d, %d, %d,%d)\n", x, y, cellx, celly);
+    fprintf(serial, WHITETEXT"draw_cell2(%d, %d, %d,%d)\015\012", x, y, cellx, celly);
 #endif
     draw_cell(x, y, cellx, celly);
 }
@@ -474,7 +475,7 @@ int cellx;
         }
         else
         {
-            bb.srcform = tile[(*cellcol)];
+            bb.srcform = tiles[(*cellcol)];
             BITBLT16(&bb);
         }
         bb.destrect.y += 16;
@@ -489,7 +490,7 @@ int x, y;
 int cell;
 {
 
-    bb.srcform = tile[cell];
+    bb.srcform = tiles[cell];
     bb.destrect.x = x;
     bb.destrect.y = y;
     bb.destrect.w = 16;
@@ -631,8 +632,11 @@ short cellx;
     register short i, spawncount;
     register star* starptr = thestars;
 
+    bb.rule = bbS;
+    bb.destform = screen;
+
     spawncount = 0;
-    i = 16;
+    i = 8;
     while (--i >= 0)
     {
         /* create */
@@ -655,41 +659,55 @@ short cellx;
             }
             else
             /* if its valid, a star is born */
-            if (starptr->cy < MAPHEIGHT && cellmap[starptr->cy][starptr->cx] == EMPTY)
+            if (starptr->cy < DRAWHEIGHT && drawmap[starptr->cy * MAPWIDTH + starptr->cx] == EMPTY)
             {
-                cellmap[starptr->cy][starptr->cx] = 17;
+                drawmap[starptr->cy * MAPWIDTH + starptr->cx] = 17;
+
+                fprintf(serial, GREENTEXT"%d: spawned pos: %d %d drawn: %d %d cellx: %d dest.xy: %d, %d\015\012"NORMTEXT, starptr - thestars, starptr->cx - cellx, starptr->cy,
+                    CELL2PIX(starptr->cx) - FIX2INT(pfx), CELL2PIX(starptr->cy), cellx, bb.destrect.x, bb.destrect.y);
 
                 /* where is this cell onscreen? */
                 if (starptr->cx > cellx)
-                    draw_cell2(CELL2PIX(starptr->cx) - FIX2INT(pfx) + page.x, page.y + CELL2PIX(starptr->cy), starptr->cx, starptr->cy);
+                {
+                    draw_cell2((CELL2PIX(starptr->cx) - FIX2INT(pfx)) + page.x, page.y + CELL2PIX(starptr->cy), starptr->cx, starptr->cy);
+                }
 
                 spawncount++;
             }
             else
             {
                 /* have another go at getting a valid position */
-                starptr->state = -1;
+                starptr->state = -90;
+
+                fprintf(serial, YELLOWTEXT"%d: spawn failed: %d, %d\015\012"NORMTEXT, starptr - thestars, starptr->cx, starptr->cy);
             }
         }
         else /* animate */
         if (starptr->state == 60)
         {
-            cellmap[starptr->cy][starptr->cx] = 18;
+            drawmap[starptr->cy * MAPWIDTH + starptr->cx] = 18;
+
+            fprintf(serial, BLUETEXT"%d: midaged pos: %d %d drawn: %d %d\015\012"NORMTEXT, starptr - thestars, starptr->cx - cellx, starptr->cy,
+                CELL2PIX(starptr->cx) - FIX2INT(pfx), CELL2PIX(starptr->cy));
 
             /* where is this cell onscreen? */
             if (starptr->cx > cellx)
-                draw_cell2(CELL2PIX(starptr->cx) - FIX2INT(pfx) + page.x, page.y + CELL2PIX(starptr->cy), starptr->cx, starptr->cy);
-            else
-                starptr->state = -1;
+            {
+                draw_cell2((CELL2PIX(starptr->cx) - FIX2INT(pfx)) + page.x, page.y + CELL2PIX(starptr->cy), starptr->cx, starptr->cy);
+            }
         }
         else  /* reap */
         if (starptr->state == 120)
         {
-            cellmap[starptr->cy][starptr->cx] = EMPTY;
+            drawmap[starptr->cy * MAPWIDTH + starptr->cx] = EMPTY;
+
+            fprintf(serial, REDTEXT"%d: died\015\012"NORMTEXT, starptr - thestars);
 
             /* where is this cell onscreen? */
             if (starptr->cx > cellx)
-                draw_cell2(CELL2PIX(starptr->cx) - FIX2INT(pfx) + page.x, page.y + CELL2PIX(starptr->cy), starptr->cx, starptr->cy);
+            {
+                draw_cell2((CELL2PIX(starptr->cx) - FIX2INT(pfx)) + page.x, page.y + CELL2PIX(starptr->cy), starptr->cx, starptr->cy);
+            }
 
             /* recycle */
             starptr->state = -1;
@@ -942,7 +960,7 @@ char *argv[];
         {
             for(col=0;col<28; col++)
             {
-                tile[i*28+col] = cache_tile(atlas, col * 16, i * 16);
+                tiles[i*28+col] = cache_tile(atlas, col * 16, i * 16);
             }
         }
         /* reset to 0,0 so we dont need to set it in general use */
@@ -977,12 +995,9 @@ char *argv[];
     /* haltoning on 2x2 grid means minimum scroll disatnce is 2 */
     pfdir = INT2FIX(2);
 
-    if (argc == 1)
-    {
-        /* initial screen fill */
-        fillscreen(FIX2INT(pfx), 0);
-        fillscreen(FIX2INT(pfx), 512);
-    }
+    /* initial screen fill */
+    fillscreen(FIX2INT(pfx), 0);
+    fillscreen(FIX2INT(pfx), 512);
 
     oldrightcol = 0;
     remaining_work = 0;
@@ -1042,7 +1057,7 @@ char *argv[];
 
 #ifdef DEBUG
         /* infoline */
-        sprintf(infoline, "framenum(%4.4x) %c pfx(%d) cellx(%d) fbx(%d)", framenum, ((framenum & 15) == 0) ? '*' : ' ', pixx, cellx, fbx);
+        fprintf(serial, MAGENTATEXT"framenum(%4.4x) %c pfx(%d) cellx(%d) fbx(%d)", framenum, ((framenum & 15) == 0) ? '*' : ' ', pixx, cellx, fbx);
 #endif
 
         if (pfdir >= 0)
@@ -1166,19 +1181,17 @@ char *argv[];
         /* do some twinklies */
         twinklies(cellx);
 
-#ifdef DEBUG
-        showinfo(infoline);
-#endif
-
         if (argc == 1)
         {
-            /* move display viewport */
-            SetViewport(&page);
+            /* move display viewport iff not paused */
+            if (pfdir)
+                SetViewport(&page);
         }
         else
+        if (0)
         {
             /* show where viewport *would* be */
-            bb.rule = bbS;
+            bb.rule = bbSxorD;
             bb.srcform = NULL;
             bb.halftoneform = &GrayMask;
             r.x = page.x + 4;
