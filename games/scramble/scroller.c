@@ -389,7 +389,7 @@ int w,h;
     asprite->oldx = asprite->oldy = -1;
 }
 
-#define BITBLT16 BitBlt
+#define BITBLT16 myBitBlt
 
 void myBitBlt(bb)
 struct BBCOM *bb;
@@ -433,7 +433,7 @@ int cellx,celly;
     }
     else
     {
-        bb.srcform = tile[tileid];
+        bb.srcform = tiles[tileid];
         BITBLT16(&bb);
     }
 }
@@ -661,11 +661,12 @@ short cellx;
             /* if its valid, a star is born */
             if (starptr->cy < DRAWHEIGHT && drawmap[starptr->cy * MAPWIDTH + starptr->cx] == EMPTY)
             {
-                drawmap[starptr->cy * MAPWIDTH + starptr->cx] = 17;
+                drawmap[starptr->cy * MAPWIDTH + starptr->cx] = 12;
 
+#ifdef DEBUG
                 fprintf(serial, GREENTEXT"%d: spawned pos: %d %d drawn: %d %d cellx: %d dest.xy: %d, %d\015\012"NORMTEXT, starptr - thestars, starptr->cx - cellx, starptr->cy,
                     CELL2PIX(starptr->cx) - FIX2INT(pfx), CELL2PIX(starptr->cy), cellx, bb.destrect.x, bb.destrect.y);
-
+#endif
                 /* where is this cell onscreen? */
                 if (starptr->cx > cellx)
                 {
@@ -678,18 +679,21 @@ short cellx;
             {
                 /* have another go at getting a valid position */
                 starptr->state = -90;
+#ifdef DEBUG
 
                 fprintf(serial, YELLOWTEXT"%d: spawn failed: %d, %d\015\012"NORMTEXT, starptr - thestars, starptr->cx, starptr->cy);
+#endif
             }
         }
         else /* animate */
         if (starptr->state == 60)
         {
-            drawmap[starptr->cy * MAPWIDTH + starptr->cx] = 18;
+            drawmap[starptr->cy * MAPWIDTH + starptr->cx] = 12; /* needs a tiny dot */
 
+#ifdef DEBUG
             fprintf(serial, BLUETEXT"%d: midaged pos: %d %d drawn: %d %d\015\012"NORMTEXT, starptr - thestars, starptr->cx - cellx, starptr->cy,
                 CELL2PIX(starptr->cx) - FIX2INT(pfx), CELL2PIX(starptr->cy));
-
+#endif
             /* where is this cell onscreen? */
             if (starptr->cx > cellx)
             {
@@ -700,9 +704,9 @@ short cellx;
         if (starptr->state == 120)
         {
             drawmap[starptr->cy * MAPWIDTH + starptr->cx] = EMPTY;
-
+#ifdef DEBUG
             fprintf(serial, REDTEXT"%d: died\015\012"NORMTEXT, starptr - thestars);
-
+#endif
             /* where is this cell onscreen? */
             if (starptr->cx > cellx)
             {
