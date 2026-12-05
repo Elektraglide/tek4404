@@ -92,7 +92,7 @@ struct FORM* tiles[256];
 #define EMPTY 16
 #define FILLED 60
 
-unsigned char score[16] = { EMPTY, 0,1,2,3,4,5,6,7,8,9 };
+unsigned char scoreline[16] = { EMPTY, 0,1,2,3,4,5,6,7,8,9 };
 
 /* screen-relative ship */
 sprite ship;
@@ -329,7 +329,7 @@ int x, y;
     bb.destrect.w = 16;
     bb.destrect.h = 16;
     bb.halftoneform = NULL;
-    BitBlt(&bb);
+    BITBLT16(&bb);
 }
 
 struct FORM* cache_tile(atlas, x, y)
@@ -630,6 +630,7 @@ typedef struct
 } star;
 
 star thestars[32];
+#define STARLIFE 20
 
 void twinklies(cellx)
 short cellx;
@@ -691,7 +692,7 @@ short cellx;
             }
         }
         else /* animate */
-        if (starptr->state == 40)
+        if (starptr->state == STARLIFE)
         {
             drawmap[starptr->cy * MAPWIDTH + starptr->cx] = STAR2;
 
@@ -706,7 +707,7 @@ short cellx;
             }
         }
         else /* animate */
-        if (starptr->state == 80)
+        if (starptr->state == STARLIFE*2)
         {
             drawmap[starptr->cy * MAPWIDTH + starptr->cx] = STAR1;
 
@@ -721,7 +722,7 @@ short cellx;
             }
         }
         else  /* reap */
-        if (starptr->state == 120)
+        if (starptr->state == STARLIFE*3)
         {
             drawmap[starptr->cy * MAPWIDTH + starptr->cx] = EMPTY;
 #ifdef DEBUG
@@ -1129,6 +1130,12 @@ char *argv[];
 
                         remaining_work = 0;
                     }
+                    else  /* or clear scoreline */
+                    {
+                        bb.rule = bbS;
+                        bb.destform = screen;
+                        draw_tile(EMPTY, CELL2PIX(13+col), (page.y ^ 512) + DRAWHEIGHT * 16 + 8);
+                    }
                 }
             }
         }
@@ -1236,7 +1243,7 @@ char *argv[];
         pfx += pfdir;
 
 #if 1
-        /* score banner */
+        /* scoreline banner */
         bb.rule = bbS;
         bb.destform = screen;
         bb.destrect.y = page.y + DRAWHEIGHT * 16 + 8;
@@ -1245,9 +1252,9 @@ char *argv[];
         bb.halftoneform = NULL;
 
         pixx = page.x + 64;
-        for (i = 0; i < 8; i++)
+        for (i = 0; i < 9; i++)
         {
-            bb.srcform = tiles[score[i]];
+            bb.srcform = tiles[scoreline[i]];
             bb.destrect.x = pixx;
             BitBlt(&bb);
 
