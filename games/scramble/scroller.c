@@ -124,11 +124,11 @@ void wait_vblank()
 
         /* wait for a signal */
         pause();
-
-        /* FINE: wait for a vblank to tick over tenthsec counter */
-        old = *ptr;
-        while (old == *ptr);
     }
+
+    /* FINE: wait for a vblank to tick over tenthsec counter */
+    old = *ptr;
+    while (old == *ptr);
 
     /* end of busy wait / end of frame */
     times[tindex] = EGetTime();
