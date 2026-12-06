@@ -149,8 +149,12 @@ char* mesg;
 void sh_timer(sig)
 int sig;
 {
+#if 1
     alarmtime += 533; /* 33.3125 ms */
-  framenum++;
+#else
+    alarmtime += 528; /* 33.00 ms */
+#endif
+    framenum++;
 
   signal(sig, sh_timer);
   ESetAlarm((alarmtime >> ALARMFRAC) & 0x7fffffff);
