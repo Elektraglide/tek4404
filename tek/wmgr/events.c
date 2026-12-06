@@ -46,7 +46,7 @@ int maxlen;
   union EVENTUNION ev;
   unsigned long timelo,timehi;
   int total = 0;
-  unsigned char ch;
+  unsigned short ch;  /* gcc1.42 generates wrong opcode when masking out estruct.eparam for u8 */
   
   ecount = EGetCount();
 
