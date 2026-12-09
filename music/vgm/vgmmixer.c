@@ -357,15 +357,16 @@ int fd,tempo;
     return 0;
 }
 
+#ifdef TESTING
 /* something to rate limit our while loop */
-int alarmtime = 0;
-int sh_timer(sig)
+static int vgmalarmtime = 0;
+static int sh_timer(sig)
 int sig;
 {
-    alarmtime += 16;
+    vgmalarmtime += 16;
 
     signal(sig, sh_timer);
-    ESetAlarm(alarmtime);
+    ESetAlarm(vgmalarmtime);
 }
 
 main(argc, argv)
@@ -390,8 +391,8 @@ char **argv;
 
     signal(SIGMILLI, sh_timer);
     ESetSignal();
-    alarmtime = EGetTime() + 500;
-    ESetAlarm(alarmtime);
+    vgmalarmtime = EGetTime() + 500;
+    ESetAlarm(vgmalarmtime);
 
     vgm_init(&bgm);
     vgm_init(&sfx);
@@ -482,3 +483,4 @@ char **argv;
     close(sound_fd);
     return 0;
 }
+#endif
