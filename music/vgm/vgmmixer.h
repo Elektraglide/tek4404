@@ -21,7 +21,8 @@ struct vgm_stream {
 
 extern int logging;
 
-extern int vgm_init();
+extern int vgm_mixer_init();
+extern void vgm_init();
 extern int vgm_load();
 extern void vgm_tick_stream();
 extern void mix_and_emit_frame();

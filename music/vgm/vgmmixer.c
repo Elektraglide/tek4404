@@ -1,29 +1,14 @@
 #include <stdio.h>
 #include <fcntl.h>
+#include <signal.h>
 #ifdef TEK4404
 #include <sys/sgtty.h>
 #endif
 
+#include "vgmmixer.h"
+
+
 #define SAMPLES_PER_TICK 735L
-
-struct sn7_state {
-    unsigned int raw_freq[3];
-    int noise_ctrl;
-    int vol[4];
-    int latched_reg;
-};
-
-struct vgm_stream {
-    char *buf;
-    long len;
-    long pos;
-    long loop_pos;
-    long sample_acc;
-    long clock_hz;
-    struct sn7_state state;
-    int active;
-    int loop;
-};
 
 long TEK_CLOCK = 3150000;
 
@@ -148,11 +133,11 @@ int loop_flag;
     if (v->clock_hz == 0) v->clock_hz = 3579545L;
 
     data_offset = read_le32(v->buf + 0x34);
-    printf("vgm_load: data offset: %x\n", data_offset);
+    printf("vgm_load: data offset: 0x%4.4x\n", data_offset);
     v->pos = (data_offset == 0) ? 0x40L : (0x34L + data_offset);
 
     loop_offset = read_le32(v->buf + 0x1c);
-    printf("vgm_load: loop offset: %x\n", loop_offset);
+    printf("vgm_load: loop offset: 0x%4.4x\n", loop_offset);
     v->loop_pos = (loop_offset > 0) ? (0x1cL + loop_offset) : v->pos;
 
     v->sample_acc = 0L;
@@ -162,7 +147,15 @@ int loop_flag;
     return 0;
 }
 
-vgm_tick_stream(v)
+void vgm_init(v)
+struct vgm_stream* v;
+{
+    v->buf = NULL;
+    v->active = 0;
+    sn7_state_init(&v->state, 0x0f);
+}
+
+void vgm_tick_stream(v)
 struct vgm_stream *v;
 {
     int cmd;
@@ -223,7 +216,7 @@ flush_pending_packet()
     }
 }
 
-mix_and_emit_frame(bgm, sfx)
+void mix_and_emit_frame(bgm, sfx)
 struct vgm_stream *bgm;
 struct vgm_stream *sfx;
 {
@@ -272,18 +265,22 @@ struct vgm_stream *sfx;
             delta[d_idx++] = (char)((out.raw_freq[ch] >> 4) & 0x3f);
             hw_cache.raw_freq[ch] = out.raw_freq[ch];
 
-            if (logging) printf("%6d\033[7m%2.2x\033[0m", out.raw_freq[ch], out.vol[ch]);
+            if (logging) {
+                printf("%6d\033[7m%2.2x\033[0m", out.raw_freq[ch], out.vol[ch]);
+            }
         }
         else
         {
-            if (logging) printf("........");
+            if (logging) {
+                c = 8; while (--c >= 0) putchar('.');
+            }
         }
         if (out.vol[ch] != hw_cache.vol[ch]) {
             delta[d_idx++] = (char)(0x90 | (ch << 5) | (out.vol[ch] & 0x0f));
             hw_cache.vol[ch] = out.vol[ch];
         }
     }
-    if (logging) printf("\n");
+    if (logging) putchar('\n');
 
     if (out.noise_ctrl != hw_cache.noise_ctrl) {
         delta[d_idx++] = (char)(0xe0 | (out.noise_ctrl & 0x07));
@@ -310,7 +307,7 @@ struct vgm_stream *sfx;
     }
 }
 
-vgm_retrigger(v)
+void vgm_retrigger(v)
 struct vgm_stream* v;
 {
     long data_offset;
@@ -323,7 +320,7 @@ struct vgm_stream* v;
     sn7_state_init(&v->state, 0x0f);
 }
 
-silence_psg()
+void silence_psg()
 {
     char mute_pkt[6];
     flush_pending_packet();
@@ -336,7 +333,7 @@ silence_psg()
     if (sound_fd >= 0) write(sound_fd, mute_pkt, 6);
 }
 
-set_sound_tempo(divisor)
+void set_sound_tempo(divisor)
 int divisor;
 {
     char tempo_pkt[3];
@@ -346,12 +343,38 @@ int divisor;
     write(sound_fd, tempo_pkt, 3);
 }
 
+int vgm_mixer_init(fd, tempo)
+int fd,tempo;
+{
+    sound_fd = fd;
+    set_sound_tempo(tempo);
+
+    pending_len = 1;
+    pending_ticks = 0;
+    sn7_state_init(&hw_cache, 0xff);
+    hw_cache.noise_ctrl = 0xff;
+
+    return 0;
+}
+
+/* something to rate limit our while loop */
+int alarmtime = 0;
+int sh_timer(sig)
+int sig;
+{
+    alarmtime += 16;
+
+    signal(sig, sh_timer);
+    ESetAlarm(alarmtime);
+}
+
 main(argc, argv)
 int argc;
 char **argv;
 {
     struct vgm_stream bgm, sfx;
-    int fdtty, ret, i, pause = 0;
+    int fdtty, ret, i, ispaused = 0;
+    int tempo = 1;
 
 #ifdef TEK4404
     struct sgttyb orig_term_settings, new_term_settings;
@@ -365,10 +388,13 @@ char **argv;
     stty(fdtty, &new_term_settings);
 #endif
 
-    bgm.buf = 0;
-    sn7_state_init(&bgm.state, 0x0f);
-    sfx.buf = 0;
-    sn7_state_init(&sfx.state, 0x0f);
+    signal(SIGMILLI, sh_timer);
+    ESetSignal();
+    alarmtime = EGetTime() + 500;
+    ESetAlarm(alarmtime);
+
+    vgm_init(&bgm);
+    vgm_init(&sfx);
 
     for (i = 1; i < argc; i++)
     {
@@ -380,6 +406,12 @@ char **argv;
         if (!strcmp(argv[i], "-s")) /* running at 2x speed */
         {
             TEK_CLOCK *= 2;
+        }
+        else
+        if (!strcmp(argv[i], "-t")) /* tempo */
+        {
+            i++;
+            tempo = atoi(argv[i]);
         }
         else
         if (bgm.buf == 0)
@@ -405,25 +437,17 @@ char **argv;
         }
     }
 
+    if (sfx.buf == 0)
+        printf("-- no sfx loaded\n");
+
     if (logging)
     {
         printf("\033[1H");
-        printf("\033[1;8r");
+        printf("\033[1;12r");
     }
 
-#ifdef TEK4404
-    sound_fd = open("/dev/sound", 1);
-    if (sound_fd < 0) {
-        printf("Failed to open /dev/sound\n");
-        exit(1);
-    }
-    set_sound_tempo(1);
-#endif
-
-    pending_len = 1;
-    pending_ticks = 0;
-    sn7_state_init(&hw_cache, 0xff);
-    hw_cache.noise_ctrl = 0xff;
+    i = open("/dev/sound", 1);
+    vgm_mixer_init(i, tempo);
 
     while (bgm.active || sfx.active) 
     {
@@ -434,13 +458,13 @@ char **argv;
             char inputbuffer[8];
             ret = read(fdtty, inputbuffer, sizeof(inputbuffer));
             if (inputbuffer[0] == ' ')
-                pause = !pause;
+                ispaused = !ispaused;
 
             if (inputbuffer[0] == '1')
                 vgm_retrigger(&sfx);
     }
 #endif
-        if (pause)
+        if (ispaused)
         {
 
         }
@@ -450,6 +474,8 @@ char **argv;
             vgm_tick_stream(&sfx);
             mix_and_emit_frame(&bgm, &sfx);
         }
+
+        pause();
     }
 
     silence_psg();
