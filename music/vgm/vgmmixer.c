@@ -219,6 +219,11 @@ struct vgm_stream *v;
 flush_pending_packet()
 {
     if (pending_ticks > 0) {
+
+        /* never emit a 0-byte packet */
+        if (pending_len == 1)
+            pending_pkt[pending_len++] = 0x90 | (hw_cache.vol[0] & 0x0f);
+
         pending_pkt[0] = (char)(pending_len - 1);
         pending_pkt[pending_len] = (char)pending_ticks;
         write(sound_fd, pending_pkt, pending_len + 1);
