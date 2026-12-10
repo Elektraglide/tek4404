@@ -7,8 +7,9 @@
 
 #include "vgmmixer.h"
 
+#define USE_30HZxx
 
-#define SAMPLES_PER_TICK 735L
+#define SAMPLES_PER_TICK (735)
 
 long TEK_CLOCK = 3150000;
 
@@ -77,15 +78,16 @@ int data;
 
 unsigned int scale_freq(raw, vgm_clock)
 unsigned int raw;
-long vgm_clock;
+unsigned long vgm_clock;
 {
     long scaled;
     if (raw == 0 || vgm_clock <= 0 || vgm_clock == TEK_CLOCK) {
         return raw;
     }
-    scaled = ((long)raw * TEK_CLOCK) / vgm_clock;
+    scaled = ((unsigned long)raw * 3150000) / vgm_clock;
     if (scaled > 0x3ff) scaled = 0x3ff;
     if (scaled < 1) scaled = 1;
+
     return (unsigned int)scaled;
 }
 
@@ -237,10 +239,11 @@ struct vgm_stream *bgm;
 struct vgm_stream *sfx;
 {
     struct sn7_state out;
-    int used_hw[3];
+    short used_hw[3];
     char delta[24];
-    int d_idx, ch, c, target;
+    short d_idx, ch, c, target;
 
+    /* rescale frequencies and mark used channels */
     d_idx = 0;
     for (ch = 0; ch < 3; ch++) {
         used_hw[ch] = 0;
@@ -249,8 +252,11 @@ struct vgm_stream *sfx;
         if (bgm->state.vol[ch] < 0x0f) used_hw[ch] = 1;
     }
 
+    /* find slots for any sfx voice being used */
     for (ch = 0; ch < 3; ch++) {
         if (sfx->state.vol[ch] < 0x0f) {
+
+            /* this seems broken */
             target = -1;
             if (!used_hw[ch]) {
                 target = ch;
@@ -259,6 +265,7 @@ struct vgm_stream *sfx;
                     if (!used_hw[c]) { target = c; break; }
                 }
             }
+            /* couldn't find free, so steal it */
             if (target == -1) target = ch;
 
             out.raw_freq[target] = scale_freq(sfx->state.raw_freq[ch], sfx->clock_hz);
@@ -267,6 +274,7 @@ struct vgm_stream *sfx;
         }
     }
 
+    /* sfx always gets noise channel */
     if (sfx->state.vol[3] < 0x0f) {
         out.noise_ctrl = sfx->state.noise_ctrl;
         out.vol[3]     = sfx->state.vol[3];
@@ -275,6 +283,7 @@ struct vgm_stream *sfx;
         out.vol[3]     = bgm->state.vol[3];
     }
 
+    /* encode into packet of deltas */
     for (ch = 0; ch < 3; ch++) {
         if (out.raw_freq[ch] != hw_cache.raw_freq[ch]) {
             delta[d_idx++] = (char)(0x80 | (ch << 5) | (out.raw_freq[ch] & 0x0f));
@@ -317,7 +326,7 @@ struct vgm_stream *sfx;
     } else {
         /* Nothing changed this frame: extend hold duration (cap at 250 ticks) */
         pending_ticks++;
-        if (pending_ticks >= 250) {
+        if (pending_ticks >= 8) {
             flush_pending_packet();
         }
     }
@@ -379,10 +388,14 @@ static int vgmalarmtime = 0;
 static int sh_timer(sig)
 int sig;
 {
-    vgmalarmtime += 33;
+#ifdef USE_30HZ
+    vgmalarmtime += 533; /* 33.3125 ms */
+#else
+    vgmalarmtime += 266; /* 16.625 ms */
+#endif
 
     signal(sig, sh_timer);
-    ESetAlarm(vgmalarmtime);
+    ESetAlarm((vgmalarmtime >> 4) & 0x7ffffff);
 }
 
 main(argc, argv)
@@ -409,8 +422,8 @@ char **argv;
 
     signal(SIGMILLI, sh_timer);
     ESetSignal();
-    vgmalarmtime = EGetTime() + 500;
-    ESetAlarm(vgmalarmtime);
+    vgmalarmtime = (EGetTime() + 250) << 4;
+    ESetAlarm((vgmalarmtime >> 4) & 0x7fffffff);
 
     vgm_init(&bgm);
     vgm_init(&sfx);
@@ -499,10 +512,12 @@ char **argv;
                 vgm_tick_stream(&bgm);
                 vgm_tick_stream(&sfx);
                 mix_and_emit_frame(&bgm, &sfx);
+#ifdef USE_30HZ
                 vgm_tick_stream(&bgm);
                 vgm_tick_stream(&sfx);
                 mix_and_emit_frame(&bgm, &sfx);
-            finish = EGetTime();
+#endif
+                finish = EGetTime();
             looptime += (finish - start);
             loopcount++;
         }

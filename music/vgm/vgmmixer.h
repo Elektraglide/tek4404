@@ -10,10 +10,10 @@ struct sn7_state {
 struct vgm_stream {
     unsigned char* buf;
     unsigned char* endbuf;
-    long len;
-    long pos;
-    long loop_pos;
-    long clock_hz;
+    unsigned long len;
+    unsigned long pos;
+    unsigned long loop_pos;
+    unsigned long clock_hz;
     struct sn7_state state;
     short active;
     short loop;
