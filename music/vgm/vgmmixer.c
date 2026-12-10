@@ -111,6 +111,7 @@ int loop_flag;
     }
 
     v->buf = malloc((unsigned int)size);
+    v->endbuf = v->buf + size;
     if (v->buf == 0) {
         close(fd);
         return -1;
@@ -127,7 +128,9 @@ int loop_flag;
 
     printf("vgm_load: version 1.%x\n", v->buf[8]);
 
-    v->len = size;
+    n = read_le32(v->buf + 0x24);
+    printf("vgm_load: rate: %d Hz\n", n);
+
     v->clock_hz = read_le32(v->buf + 0x0c);
     printf("vgm_load: freq: %d Hz\n", v->clock_hz);
     if (v->clock_hz == 0) v->clock_hz = 3579545L;
@@ -158,31 +161,34 @@ struct vgm_stream* v;
 void vgm_tick_stream(v)
 struct vgm_stream *v;
 {
-    int cmd;
+    short cmd;
     long wait_samples, skip_len;
+    register unsigned char *crp;
+    register unsigned char* endrp;
 
     if (!v->active) return;
 
-    while (v->sample_acc < SAMPLES_PER_TICK && v->pos < v->len) {
-        cmd = v->buf[v->pos++] & 0xff;
+    crp = v->buf + v->pos;
+    endrp = v->endbuf;
 
+    while (v->sample_acc < SAMPLES_PER_TICK && crp < endrp) {
+        cmd = *crp++;
         if (cmd == 0x50) {
-            if (v->pos < v->len) {
-                sn7_parse_byte(&v->state, v->buf[v->pos++]);
-            }
+            sn7_parse_byte(&v->state, *crp++);
         } else if (cmd == 0x61) {
-            wait_samples = (v->buf[v->pos] & 0xff) | ((v->buf[v->pos + 1] & 0xff) << 8);
-            v->pos += 2;
+            wait_samples = (*crp++);
+            wait_samples |= ((*crp++) << 8);
             v->sample_acc += wait_samples;
         } else if (cmd == 0x62) {
-            v->sample_acc += 735L;
+            v->sample_acc += 735;
         } else if (cmd == 0x63) {
-            v->sample_acc += 882L;
+            v->sample_acc += 882;
         } else if ((cmd & 0xf0) == 0x70) {
-            v->sample_acc += (long)((cmd & 0x0f) + 1);
+            v->sample_acc += ((cmd & 0x0f) + 1);
         } else if (cmd == 0x66) {
             if (v->loop) {
-                v->pos = v->loop_pos;
+                crp = v->buf + v->loop_pos;
+                if (logging) printf("loop taken\n");
             } else {
                 v->active = 0;
                 sn7_state_init(&v->state, 0x0f);
@@ -190,18 +196,23 @@ struct vgm_stream *v;
             }
         } else if (cmd == 0x67) {
             /* Data block: 0x67 0x66 [type] [4-byte size] [data...] */
-            skip_len = read_le32(v->buf + v->pos + 2);
-            v->pos += 6 + skip_len;
+            skip_len = read_le32(crp + 2);
+            crp += 6 + skip_len;
         } else if (cmd >= 0x30 && cmd <= 0x4f) {
-            v->pos += 1; /* 1-operand commands (e.g., 0x4F GG stereo) */
+            crp += 1; /* 1-operand commands (e.g., 0x4F GG stereo) */
         } else if (cmd >= 0x51 && cmd <= 0xbf) {
-            v->pos += 2; /* 2-operand commands (other sound chips) */
+            crp += 2; /* 2-operand commands (other sound chips) */
         } else if (cmd >= 0xc0 && cmd <= 0xdf) {
-            v->pos += 3; /* 3-operand commands */
+            crp += 3; /* 3-operand commands */
         } else if (cmd >= 0xe0 && cmd <= 0xff) {
-            v->pos += 4; /* 4-operand commands */
+            crp += 4; /* 4-operand commands */
+        }
+        else
+        {
+            printf("UNHANDLED: 0x%2.2x\n", cmd);
         }
     }
+    v->pos = crp - v->buf;
     v->sample_acc -= SAMPLES_PER_TICK;
 }
 

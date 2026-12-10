@@ -8,15 +8,16 @@ struct sn7_state {
 };
 
 struct vgm_stream {
-    char* buf;
+    unsigned char* buf;
+    unsigned char* endbuf;
     long len;
     long pos;
     long loop_pos;
-    long sample_acc;
     long clock_hz;
     struct sn7_state state;
-    int active;
-    int loop;
+    short active;
+    short loop;
+    short sample_acc;
 };
 
 extern int logging;
