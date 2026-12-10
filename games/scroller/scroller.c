@@ -6,6 +6,8 @@
 #include <signal.h>
 #include <sys/sgtty.h>
 
+#include "/music/vgm/vgmmixer.h"
+
 #ifndef unix
 #info scrolldemo
 #info Version 1.0
@@ -77,7 +79,7 @@ fixed pfx, pfdir;
 /* frame timing using SIGMILLI, so we use a fixedpoint to be able to advance by 33.3ms each frame */
 #define ALARMFRAC 4
 unsigned long alarmtime;
-unsigned int framenum;
+volatile unsigned int framenum;
 
 unsigned char* kernelptr;
 unsigned char* displaystateptr;
@@ -92,6 +94,9 @@ struct FORM* tiles[256];
 #define EMPTY 16
 #define FILLED 60
 
+/* audio */
+struct vgm_stream bgm, sfx;
+
 unsigned char scoreline[16] = { EMPTY, 0,1,2,3,4,5,6,7,8,9 };
 
 /* screen-relative ship */
@@ -105,9 +110,36 @@ unsigned int busywaitstart[32];
 unsigned int times[32];
 unsigned int tindex = 0;
 
+void handleinputs()
+{
+    /* read input */
+    gtty(fdtty, &new_term_settings);
+    if (new_term_settings.sg_speed & INCHR)
+    {
+        char inputbuffer[8];
+        short ret;
+
+        ret = read(fdtty, inputbuffer, sizeof(inputbuffer));
+        if (ret > 0)
+        {
+            if (inputbuffer[0] == ' ')
+                pfdir = pfdir ? INT2FIX(0) : INT2FIX(2);
+
+            if (inputbuffer[0] == 'w')
+                shipy -= 4;
+            if (inputbuffer[0] == 'a')
+                shipx -= 4;
+            if (inputbuffer[0] == 's')
+                shipy += 4;
+            if (inputbuffer[0] == 'd')
+                shipx += 4;
+        }
+    }
+}
+
 void wait_vblank()
 {
-    register unsigned char* ptr = tenthptr;
+    register volatile unsigned char* ptr = tenthptr;
     unsigned char old;
     unsigned int currpage, waiting;
 
@@ -122,13 +154,15 @@ void wait_vblank()
     {
         /* COARSE: wait for SIGMILLI at 33ms (early for a 33.3ms framerate) */
 
+        handleinputs();
+
         /* wait for a signal */
         pause();
-    }
 
-    /* FINE: wait for a vblank to tick over tenthsec counter */
-    old = *ptr;
-    while (old == *ptr);
+        /* FINE: wait for a vblank to tick over tenthsec counter */
+        old = *ptr;
+        while (old == *ptr);
+    }
 
     /* end of busy wait / end of frame */
     times[tindex] = EGetTime();
@@ -206,12 +240,37 @@ struct BBCOM* bb;
     if (bb->srcform->w == 16)
     {
         src = (unsigned short*)bb->srcform->addr;
-        dst = (unsigned short*)(((char*)bb->destform->addr) + (bb->destrect.y * inc) + (bb->destrect.x >> 3));
-        do
+        if (inc == 128)
         {
-            *dst = *src++;
-            (char*)dst += inc;
-        } while (--h != -1);
+            dst = (unsigned short*)(((char*)bb->destform->addr) + (bb->destrect.y << 7) + (bb->destrect.x >> 3));
+
+            dst[0] = *src++;
+            dst[64] = *src++;
+            dst[128] = *src++;
+            dst[192] = *src++;
+            dst[256] = *src++;
+            dst[320] = *src++;
+            dst[384] = *src++;
+            dst[448] = *src++;
+
+            dst[512] = *src++;
+            dst[576] = *src++;
+            dst[640] = *src++;
+            dst[704] = *src++;
+            dst[768] = *src++;
+            dst[832] = *src++;
+            dst[896] = *src++;
+            dst[960] = *src++;
+        }
+        else
+        {
+            dst = (unsigned short*)(((char*)bb->destform->addr) + (bb->destrect.y * inc) + (bb->destrect.x >> 3));
+            do
+            {
+                *dst = *src++;
+                (char*)dst += inc;
+            } while (--h != -1);
+        }
     }
 }
 
@@ -899,11 +958,24 @@ char *argv[];
     float angle;
     char infoline[64];
     struct FORM *atlas;
-    int aw,ah, remaining_work, oldrightcol, pmem_fd;
+    int aw,ah, remaining_work, oldrightcol, pmem_fd, snd_fd;
+    int opt_scroll, opt_sound;
+    unsigned int currframenum;
 
     unsigned short nop_instr = 0x4e71;
     unsigned int shared_page1 = 0x708;
     unsigned int kerneladdr = 0x001000;
+
+    opt_scroll = 1;
+    opt_sound = 1;
+    for (i = 1; i < argc; i++)
+    {
+        if (!strcmp(argv[i], "-q"))
+            opt_sound = 0;
+
+        if (!strcmp(argv[i], "-ns"))
+            opt_scroll = 0;
+    }
 
     /* we need this to resolve symbols in /lib/cmathlib */
     pffinit();
@@ -948,9 +1020,16 @@ char *argv[];
     /* want lots of attention */
     nice(-20);
 
+    /* load audio soundbanks */
+    vgm_init(&sfx);
+    vgm_init(&bgm);
+    vgm_load(&bgm, "flow.vgm", 1);
+    snd_fd = open("/dev/sound", 1);
+    vgm_mixer_init(snd_fd, 1);
+
     SaveDisplayState(&ds);
 
-    screen = InitGraphics(argc == 1 ? TRUE : FALSE);
+    screen = InitGraphics(opt_scroll ? TRUE : FALSE);
     VideoNormal(0);
 
     font = (struct FontHeader *)FontOpen("/fonts/PellucidaSans-Serif10.font");
@@ -960,7 +1039,7 @@ char *argv[];
 
     page.x = page.y = 0;
     pindex = 0;
-    framenum = 0;
+    framenum = currframenum = 0;
 
     /* for controlling clipping etc */
     BbcomDefault(&bb);
@@ -1047,28 +1126,6 @@ char *argv[];
     while(1)
     {
         short fbx, cellx, pixx;
- 
-        /* read input */
-        gtty(fdtty, &new_term_settings);
-        if (new_term_settings.sg_speed & INCHR)
-        {
-            char inputbuffer[8];
-            ret = read(fdtty, inputbuffer, sizeof(inputbuffer));
-            if (ret > 0)
-            {
-                if (inputbuffer[0] == ' ')
-                    pfdir = pfdir ? INT2FIX(0) : INT2FIX(2);
-
-                if (inputbuffer[0] == 'w')
-                    shipy -= 4;
-                if (inputbuffer[0] == 'a')
-                    shipx -= 4;
-                if (inputbuffer[0] == 's')
-                    shipy += 4;
-                if (inputbuffer[0] == 'd')
-                    shipx += 4;
-            }
-        }
 
         /* mark start of rendering */
         rendertimes[tindex] = EGetTime();
@@ -1220,7 +1277,7 @@ char *argv[];
         /* do some twinklies */
         twinklies(cellx);
 
-        if (argc == 1)
+        if (opt_scroll)
         {
             /* move display viewport iff not paused */
             if (pfdir)
@@ -1242,6 +1299,24 @@ char *argv[];
 
         /* wait for vblank so we know viewport has been applied */
         wait_vblank();
+
+        if (opt_sound)
+        {
+            short catchup = framenum - currframenum;
+
+            while (catchup >= 0)
+            {
+                /* use busy wait to double step 60Hz audio */
+                vgm_tick_stream(&bgm);
+                mix_and_emit_frame(&bgm, &sfx);
+                vgm_tick_stream(&bgm);
+                mix_and_emit_frame(&bgm, &sfx);
+
+                catchup -= 1;
+            }
+        }
+
+        currframenum = framenum;
 
         /* scroll */
         pfx += pfdir;
