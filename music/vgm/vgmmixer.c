@@ -379,7 +379,7 @@ static int vgmalarmtime = 0;
 static int sh_timer(sig)
 int sig;
 {
-    vgmalarmtime += 16;
+    vgmalarmtime += 33;
 
     signal(sig, sh_timer);
     ESetAlarm(vgmalarmtime);
@@ -392,6 +392,8 @@ char **argv;
     struct vgm_stream bgm, sfx;
     int fdtty, ret, i, ispaused = 0;
     int tempo = 1;
+    int looptime = 0;
+    int loopcount = 0;
 
 #ifdef TEK4404
     struct sgttyb orig_term_settings, new_term_settings;
@@ -455,7 +457,7 @@ char **argv;
     }
 
     if (sfx.buf == 0)
-        printf("-- no sfx loaded\n");
+        printf("sfx: %s\n", "** not specified ***");
 
     if (logging)
     {
@@ -475,8 +477,11 @@ char **argv;
             char inputbuffer[8];
             ret = read(fdtty, inputbuffer, sizeof(inputbuffer));
             if (inputbuffer[0] == ' ')
+            {
                 ispaused = !ispaused;
-
+                printf("average %dms\n", looptime / loopcount);
+            }
+            else
             if (inputbuffer[0] == '1')
                 vgm_retrigger(&sfx);
     }
@@ -487,11 +492,22 @@ char **argv;
         }
         else
         {
-            vgm_tick_stream(&bgm);
-            vgm_tick_stream(&sfx);
-            mix_and_emit_frame(&bgm, &sfx);
+            int start, finish;
+
+            start = EGetTime();
+                /* call twice */
+                vgm_tick_stream(&bgm);
+                vgm_tick_stream(&sfx);
+                mix_and_emit_frame(&bgm, &sfx);
+                vgm_tick_stream(&bgm);
+                vgm_tick_stream(&sfx);
+                mix_and_emit_frame(&bgm, &sfx);
+            finish = EGetTime();
+            looptime += (finish - start);
+            loopcount++;
         }
 
+        /* wait on 33ms alarm */
         pause();
     }
 
