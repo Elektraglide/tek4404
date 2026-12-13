@@ -6,6 +6,7 @@
 #include <sys/modes.h>
 #include <sys/pty.h>
 #include <sys/sgtty.h>
+#define sg_flags sg_flag	/* Uniflex */
 
 #include <varargs.h>
 #include <net/socket.h>
@@ -191,7 +192,7 @@ int _varargs;
 int sighandler(sig)
 int sig;
 {
-    logit("\033[1;33rclosing down\n");
+    printf("\033[1;33r\033[33Hclosing down\n");
     dbgcleanup(sig);
     closedown();
 
@@ -396,6 +397,7 @@ char* buff;
     char* line3 = strchr(line2, '\n') + 1;
 
     memcpy(sp, line2 + 67, 8);
+    spval = _atoh(sp);
     memcpy(pc, line3 + 16, 8);
     pcval = _atoh(pc);
 }
@@ -410,6 +412,21 @@ char* buff;
     nextinstr[end - line1] = '\0';
 }
 
+void printoutput(buff)
+char* buff;
+{
+    char* s;
+
+    s = strstr(buff, " stopped at");
+    if (s)
+    {
+        /* truncate before "Task XYZ stopped at..." */
+        s -= 8;
+        s[0] = '\0';
+    }
+    printf(buff);
+}
+
 main(argc, argv)
 int argc;
 char **argv;
@@ -418,10 +435,14 @@ char **argv;
 	int rc;
 	char *ptr, ch, input[32];
     int master, slave;
-    int refresh,i;
+    int refresh, i;
+    struct sgttyb slave_orig_term_settings;
+    struct sgttyb new_term_settings;
 
-    signal(SIGINT, sighandler);
 
+  signal(SIGINT, sighandler);
+
+  gtty(0, &slave_orig_term_settings);
 
   readerpid = debug_session(ptfd, argv[1]);
   if (readerpid < 0)
@@ -450,12 +471,17 @@ char **argv;
       /* make a 10 line scroll region */
       printf("\033[%d;%dr\033[10H>", CMDWIN, CMDWIN+10);
       fflush(stdout);
-      rc = (int)read(0, input, sizeof(input));
-      if (rc > 1)
-      {
-          if (input[0] != '\n')
-              ch = input[0];
-      }
+
+      /* read  a single key initially */
+      new_term_settings = slave_orig_term_settings;
+      new_term_settings.sg_flags |= CBREAK;
+      new_term_settings.sg_flags &= ~ECHO;
+      stty(0, &new_term_settings);
+
+      rc = (int)read(0, &ch, 1);
+
+      stty(0, &slave_orig_term_settings);
+
       if (ch == 'r')
           refresh = 1;
       if (ch == '?')
@@ -468,54 +494,79 @@ char **argv;
           printf("t - trace\n");
           printf("q - quit\n");
       }
+      if (ch == 'b')
+      {
+          printf("bp "); fflush(stdout);
+          rc = read(0, &input, sizeof(input));
+
+          sprintf(buffer, "b %s\n", input);
+          write(master, buffer, strlen(buffer));
+          rc = readdebug(master, buffer, sizeof(buffer));
+          printf("%s\n",buffer);
+      }
       if (ch == 'q')
       {
-          sighandler(0);
+          printf("quit y/n? "); fflush(stdout);
+          read(0, &input, sizeof(input));
+          if (input[0] == 'y')
+          {
+              sighandler(0);
 
-          write(master, "q\n", 2);
-          readdebug(master, buffer, sizeof(buffer));
-          printf(buffer);
+              write(master, "q\n", 2);
+              readdebug(master, buffer, sizeof(buffer));
+              printf(buffer);
+          }
       }
       if (ch == 'x')
 	  {
-			write(master, "x\n", 2);
-            readdebug(master, buffer, sizeof(buffer));
-			printf(buffer);
-            refresh = 1;
+          printf("args: "); fflush(stdout);
+          read(0, &input, sizeof(input));
+          if (input[0] = '\n')
+          {
+              printf("<none> "); fflush(stdout);
+              input[0] = 0;
+          }
+
+          sprintf(buffer, "x %s\n", input);
+          write(master, buffer, strlen(buffer));
+          readdebug(master, buffer, sizeof(buffer));
+	      printf(buffer);
+          refresh = 1;
       }
       if (ch == 'C')
       {
           write(master, "C\n", 2);
+          putchar('\n');
           readdebug(master, buffer, sizeof(buffer));
           printf(buffer);
       }
       if (ch == 'g')
 	  {
 		  write(master, "g\n", 2);
+          printf("go\n"); fflush(stdout);
           readdebug(master, buffer, sizeof(buffer));
 		  printf(buffer);
 	  }
       if (ch == 's')
       {
           write(master, "s\n", 2);
+          printf("step\n"); fflush(stdout);
           readdebug(master, buffer, sizeof(buffer));
-          /* printf(buffer); */
+          /* remove Task XYZ stopped at... */
+          printoutput(buffer);
       }
       if (ch == 'n')
       {
-          /* make a temp breakpoint on the next instruction, run and then remove it */
-          sprintf(buffer, "b %s\n", nextinstr);
-          write(master, buffer, strlen(buffer));
+          write(master, "S\n", 2);
+          printf("next\n"); fflush(stdout);
           readdebug(master, buffer, sizeof(buffer));
-          write(master, "g\n", 2);
-          readdebug(master, buffer, sizeof(buffer));
-          sprintf(buffer, "c %s\n", nextinstr);
-          write(master, buffer, strlen(buffer));
-          readdebug(master, buffer, sizeof(buffer));
+          /* debugger prints new PC address info, then function output, then "Task XYZ stopped..." */
+          printoutput(strchr(buffer, '\n') + 1);
       }
       if (ch == 't')
       {
           write(master, "T\n", 2);
+          printf("trace\n"); fflush(stdout);
 
           /* show lines as they are produced */
           while (1)
@@ -551,19 +602,23 @@ char **argv;
       }
 
       /* show stack contents */
-      sprintf(buffer, "d %8s\n", sp);
-      write(master, buffer, 11);
-      rc = readdebug(master, buffer, sizeof(buffer));
-      printf("\033[6HSP = ");
-      printf(buffer);
+      if (spval != oldspval)
+      {
+        sprintf(buffer, "d %8s\n", sp);
+        write(master, buffer, strlen(buffer));
+        rc = readdebug(master, buffer, sizeof(buffer));
+        printf("\033[6HSP = ");
+        printf(buffer);
+        oldspval = spval;
+      }
 
       /* refresh code display */
       printf("\033[%d;%dr", CODEWIN, CODEWIN + 7);
 
       /* get disassembly
       (more than we need because we want N line) */
-      sprintf(buffer, "i %s,40\n", pc);
-      write(master, buffer, 14);
+      sprintf(buffer, "i %06x,%06x\n", pcval,pcval+32);
+      write(master, buffer, strlen(buffer));
       rc = readdebug(master, buffer, sizeof(buffer));
       parsedisassembly(buffer);
 
