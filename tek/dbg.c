@@ -487,30 +487,40 @@ char **argv;
 
       stty(0, &slave_orig_term_settings);
 
-      if (ch == 'r')
-          refresh = 1;
-      if (ch == '?')
+      switch (ch)
       {
+      case '?':
           printf("x - create process\n");
+          printf("b - breakpoint\n");
           printf("s - step in\n");
           printf("n - step over\n");
           printf("g - go\n");
           printf("C - stacktrace\n");
           printf("t - trace\n");
           printf("q - quit\n");
-      }
-      if (ch == 'b')
-      {
+          continue;
+      case 'b':
           printf("bp "); fflush(stdout);
           rc = read(0, &input, sizeof(input));
-
           sprintf(buffer, "b %s\n", input);
           write(master, buffer, strlen(buffer));
           rc = readdebug(master, buffer, sizeof(buffer));
-          printf("%s\n",buffer);
-      }
-      if (ch == 'q')
-      {
+          /* printf("%s\n", buffer); */
+          break;
+      case 'g':
+          printf("go\n"); fflush(stdout);
+          write(master, "g\n", 2);
+          readdebug(master, buffer, sizeof(buffer));
+          printf(buffer);
+          break;
+      case 'n':
+          printf("next\n"); fflush(stdout);
+          write(master, "S\n", 2);
+          readdebug(master, buffer, sizeof(buffer));
+          /* debugger prints new PC address info, then function output, then "Task XYZ stopped..." */
+          printoutput(strchr(buffer, '\n') + 1);
+          break;
+      case 'q':
           printf("quit y/n? "); fflush(stdout);
           read(0, &input, sizeof(input));
           if (input[0] == 'y')
@@ -521,57 +531,20 @@ char **argv;
               readdebug(master, buffer, sizeof(buffer));
               printf(buffer);
           }
-      }
-      if (ch == 'x')
-	  {
-          printf("args: "); fflush(stdout);
-          read(0, &input, sizeof(input));
-          if (input[0] = '\n')
-          {
-              printf("<none> "); fflush(stdout);
-              input[0] = 0;
-          }
-
-          sprintf(buffer, "x %s\n", input);
-          write(master, buffer, strlen(buffer));
-          readdebug(master, buffer, sizeof(buffer));
-	      printf(buffer);
+          break;
+      case 'r':
           refresh = 1;
-      }
-      if (ch == 'C')
-      {
-          write(master, "C\n", 2);
-          putchar('\n');
-          readdebug(master, buffer, sizeof(buffer));
-          printf(buffer);
-      }
-      if (ch == 'g')
-	  {
-		  write(master, "g\n", 2);
-          printf("go\n"); fflush(stdout);
-          readdebug(master, buffer, sizeof(buffer));
-		  printf(buffer);
-	  }
-      if (ch == 's')
-      {
-          write(master, "s\n", 2);
+          break;
+      case 's':
           printf("step\n"); fflush(stdout);
+          write(master, "s\n", 2);
           readdebug(master, buffer, sizeof(buffer));
           /* remove Task XYZ stopped at... */
           printoutput(buffer);
-      }
-      if (ch == 'n')
-      {
-          write(master, "S\n", 2);
-          printf("next\n"); fflush(stdout);
-          readdebug(master, buffer, sizeof(buffer));
-          /* debugger prints new PC address info, then function output, then "Task XYZ stopped..." */
-          printoutput(strchr(buffer, '\n') + 1);
-      }
-      if (ch == 't')
-      {
-          write(master, "T\n", 2);
+          break;
+      case 't':
           printf("trace\n"); fflush(stdout);
+          write(master, "T\n", 2);
 
           /* show lines as they are produced */
           while (1)
@@ -581,7 +554,30 @@ char **argv;
               if (buffer[0] == 0x3f)
                   break;
           }
+          break;
+      case 'x':
+          printf("args: "); fflush(stdout);
+          read(0, &input, sizeof(input));
+          if (input[0] == '\n')
+          {
+              printf("<none> "); fflush(stdout);
+              input[0] = 0;
+          }
 
+          sprintf(buffer, "x %s\n", input);
+          write(master, buffer, strlen(buffer));
+          readdebug(master, buffer, sizeof(buffer));
+          printf(buffer);
+          refresh = 1;
+          break;
+      case 'C':
+          printf("call stack:\n");
+          write(master, "C\n", 2);
+          readdebug(master, buffer, sizeof(buffer));
+          printf(buffer);
+          break;
+      default:
+          continue;
       }
 
 	  /* refresh register display */
