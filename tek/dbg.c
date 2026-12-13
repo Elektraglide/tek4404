@@ -13,7 +13,9 @@
 #include <net/in.h>
 
 #define CODEWIN 10
-#define CMDWIN 23
+#define CODEWINH 7
+#define CMDWIN 20
+#define CMDWINH 13
 
 typedef struct
 {
@@ -179,7 +181,8 @@ int _varargs;
     val4 = va_arg(p, unsigned int);
     va_end(p);
 
-    printf("\033[%d;%dr\033[%dH",CMDWIN,CMDWIN+10, CMDWIN + 9);
+    printf("\033[%d;%dr\033[%dH",CMDWIN,CMDWIN+CMDWINH, CMDWINH);
+    printf("LOG: ");
     printf(fmt, val1, val2, val3, val4);
 
     /* we dont know what is the current window, so.. */
@@ -457,10 +460,9 @@ char **argv;
   slave = ptfd[0];
 
   printf("\033[1;32r\033[2J\033[%dH",CMDWIN-1);
-  printf("===== Dbg v1.0 %s [pid:%d] =====\n", argv[1], readerpid);
-  sleep(1);
+  printf("\033[7m=============== Dbg v1.1 %s [pid:%d] ===============\033[0m", argv[1], readerpid);
   rc = readdebug(master, buffer, sizeof(buffer));
-  printf("\033[31H");
+  printf("\033[%dH", CMDWIN+CMDWINH-1);
   printf(buffer);
 
   /* retained window for reg display */
@@ -470,8 +472,9 @@ char **argv;
   refresh = 1;
   while (1)
   {
-      /* make a 10 line scroll region */
-      printf("\033[%d;%dr\033[10H>", CMDWIN, CMDWIN+10);
+
+      /* make a scroll region */
+      printf("\033[%d;%dr\033[%dH>", CMDWIN, CMDWIN+CMDWINH, CMDWINH);
       fflush(stdout);
 
       /* read  a single key initially */
@@ -615,7 +618,7 @@ char **argv;
       }
 
       /* refresh code display */
-      printf("\033[%d;%dr", CODEWIN, CODEWIN + 7);
+      printf("\033[%d;%dr\033[1H", CODEWIN, CODEWIN + CODEWINH);
 
       /* get disassembly
       (more than we need because we want N line) */
@@ -627,21 +630,16 @@ char **argv;
       /* full redraw or 1 line redraw */
       if (refresh)
       {
-          printclear(buffer, 7);
-
-          /* get next instruction address so we can break */
+          printclear(buffer, CODEWINH);
       }
       else
       {
           /* scroll region 1 line */
-          printf("\033[%dH",8);
-          printlastclear(buffer, 8);
+          printf("\033[%dH", CODEWINH + 1);
+          printlastclear(buffer, CODEWINH + 1);
           printf("\n");
       }
 
-#if 0
-      logit("pc=%8s sp=%8s next=%s diff=%d\n", pc,sp,nextinstr, abs((pcval - oldpcval)));
-#endif
       refresh = 0;
       oldpcval = pcval;
   }
