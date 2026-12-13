@@ -443,6 +443,8 @@ char **argv;
   signal(SIGINT, sighandler);
 
   gtty(0, &slave_orig_term_settings);
+  slave_orig_term_settings.sg_flags |= ECHO;
+  slave_orig_term_settings.sg_flags &= ~CBREAK;
 
   readerpid = debug_session(ptfd, argv[1]);
   if (readerpid < 0)
