@@ -580,12 +580,12 @@ char **argv;
           continue;
       }
 
-	  /* refresh register display */
+      /* refresh register display */
       printf("\033[1;10r\033[1H");
 
       /* get register state */
-	  write(master, "r\n", 2);
-	  rc = readdebug(master, buffer, sizeof(buffer));
+      write(master, "r\n", 2);
+      rc = readdebug(master, buffer, sizeof(buffer));
       parseregisters(buffer);
 
       /* was it a branch to a new location? */
@@ -618,7 +618,7 @@ char **argv;
 
       /* get disassembly
       (more than we need because we want N line) */
-      sprintf(buffer, "i %06x,%06x\n", pcval,pcval+32);
+      sprintf(buffer, "i %06x,%06x\n", pcval, pcval + 32);
       write(master, buffer, strlen(buffer));
       rc = readdebug(master, buffer, sizeof(buffer));
       parsedisassembly(buffer);
