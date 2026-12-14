@@ -168,7 +168,11 @@ int loop_flag;
     long size, data_offset, loop_offset;
 
     v->active = 0;
-    fd = open(filename, 0);
+#ifdef TEK4404
+    fd = open(filename, O_RDONLY );
+#else
+    fd = open(filename, O_RDONLY | _O_BINARY);
+#endif
     if (fd < 0) return -1;
 
     size = lseek(fd, 0L, 2);
@@ -245,41 +249,60 @@ struct vgm_stream *v;
         cmd = *crp++;
         if (cmd == 0x50) {
             sn7_parse_byte(&v->state, *crp++);
-        } else if (cmd == 0x61) {
+        } else 
+        if (cmd == 0x61) {
             wait_samples = (*crp++);
             wait_samples |= ((*crp++) << 8);
             v->sample_acc += wait_samples;
-        } else if (cmd == 0x62) {
+        } 
+        else 
+        if (cmd == 0x62) {
             v->sample_acc += 735;
-        } else if (cmd == 0x63) {
+        } 
+        else 
+        if (cmd == 0x63) {
             v->sample_acc += 882;
-        } else if ((cmd & 0xf0) == 0x70) {
+        } 
+        else 
+        if ((cmd & 0xf0) == 0x70) {
             v->sample_acc += ((cmd & 0x0f) + 1);
-        } else if (cmd == 0x66) {
+        } 
+        else 
+        if (cmd == 0x66) {
             if (v->loop) {
                 crp = v->buf + v->loop_pos;
-                if (logging) printf("loop taken\n");
+                if (mixerlogging) fprintf(mixerlogging, "loop taken\n");
             } else {
                 v->active = 0;
                 sn7_state_init(&v->state, 0x0f);
                 break;
             }
-        } else if (cmd == 0x67) {
+        }
+        else 
+        if (cmd == 0x67) {
             /* Data block: 0x67 0x66 [type] [4-byte size] [data...] */
             skip_len = read_le32(crp + 2);
             crp += 6 + skip_len;
-        } else if (cmd >= 0x30 && cmd <= 0x4f) {
+        } 
+        else 
+        if (cmd >= 0x30 && cmd <= 0x4f) {
             crp += 1; /* 1-operand commands (e.g., 0x4F GG stereo) */
-        } else if (cmd >= 0x51 && cmd <= 0xbf) {
+        } 
+        else 
+        if (cmd >= 0x51 && cmd <= 0xbf) {
             crp += 2; /* 2-operand commands (other sound chips) */
-        } else if (cmd >= 0xc0 && cmd <= 0xdf) {
+        } 
+        else 
+        if (cmd >= 0xc0 && cmd <= 0xdf) {
             crp += 3; /* 3-operand commands */
-        } else if (cmd >= 0xe0 && cmd <= 0xff) {
+        } 
+        else 
+        if (cmd >= 0xe0 && cmd <= 0xff) {
             crp += 4; /* 4-operand commands */
         }
         else
         {
-            printf("UNHANDLED: 0x%2.2x\n", cmd);
+            fprintf(stderr, "UNHANDLED: 0x%2.2x\n", cmd);
         }
     }
     v->pos = crp - v->buf;
@@ -487,8 +510,10 @@ int sig;
     vgmalarmtime += 266; /* 16.625 ms */
 #endif
 
+#ifdef TEK4404
     signal(sig, sh_timer);
     ESetAlarm((vgmalarmtime >> 4) & 0x7ffffff);
+#endif
 }
 
 main(argc, argv)
@@ -500,6 +525,7 @@ char **argv;
     int tempo = 1;
     int looptime = 0;
     int loopcount = 0;
+    int loopbytes = 0;
 
 #ifdef TEK4404
     struct sgttyb orig_term_settings, new_term_settings;
@@ -511,12 +537,18 @@ char **argv;
     new_term_settings.sg_flag |= CBREAK;
     new_term_settings.sg_flag &= ~ECHO;
     stty(fdtty, &new_term_settings);
-#endif
 
     signal(SIGMILLI, sh_timer);
     ESetSignal();
     vgmalarmtime = (EGetTime() + 250) << 4;
     ESetAlarm((vgmalarmtime >> 4) & 0x7fffffff);
+
+    pffinit();
+
+#endif
+
+    serial = fopen("/dev/comm", "w");
+
 
     vgm_init(&bgm);
     vgm_init(&sfx);
@@ -596,6 +628,18 @@ char **argv;
             {
                 ispaused = !ispaused;
                 printf("average %dms\n", looptime / loopcount);
+                printf("average %d bytes (%d total)\n", loopbytes / loopcount, loopbytes);
+            }
+            else
+            if (inputbuffer[0] == 'd')
+            {
+                int start, finish;
+
+                printf("DELAYING\n");
+
+                /* 50ms delay */
+                start = EGetTime() + 50;
+                while (start > EGetTime());
             }
             else
             if (inputbuffer[0] == '1')
@@ -614,13 +658,13 @@ char **argv;
                 /* call twice */
                 vgm_tick_stream(&bgm);
                 vgm_tick_stream(&sfx);
-                mix_and_emit_frame(&bgm, &sfx);
+                loopbytes += mix_and_emit_frame(&bgm, &sfx);
 #ifdef USE_30HZ
                 vgm_tick_stream(&bgm);
                 vgm_tick_stream(&sfx);
-                mix_and_emit_frame(&bgm, &sfx);
+                loopbytes += mix_and_emit_frame(&bgm, &sfx);
 #endif
-                finish = EGetTime();
+            finish = EGetTime();
             looptime += (finish - start);
             loopcount++;
         }
