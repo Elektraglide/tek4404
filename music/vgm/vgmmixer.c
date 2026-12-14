@@ -134,12 +134,19 @@ char* result;
 int midi;
 {
     short n = midi % 12;
-    short l = midi / 12 - 3;
+    short oct = midi / 12 - 1;
 
-    result[0] = names[n];
-    result[1] = sharp[n];
-    result[2] = '0' + l;
-
+    /* expect octave 0-9 */
+    if (oct < 10)
+    {
+        result[0] = names[n];
+        result[1] = sharp[n];
+        result[2] = '0' + oct;
+    }
+    else
+    {
+        result[0] = result[1] = result[2] = '.';
+    }
     return result;
 }
 
@@ -205,7 +212,9 @@ int loop_flag;
     n = read_le32(v->buf + 0x24);
     printf("vgm_load: rate: %d Hz\n", n);
 
-    v->clock_hz = read_le32(v->buf + 0x0c);
+    printf("vgm_load: flag: %02.2x \n", v->buf[0x2b]);
+
+    v->clock_hz = read_le32(v->buf + 0x0c) & 0x3fffffff;    /* drop top 2bits */
     printf("vgm_load: freq: %d Hz\n", v->clock_hz);
     if (v->clock_hz == 0) v->clock_hz = 3579545L;
 
@@ -343,7 +352,8 @@ struct vgm_stream *sfx;
     for (ch = 0; ch < 3; ch++) {
         used_hw[ch] = 0;
         out.raw_freq[ch] = scale_freq(bgm->state.raw_freq[ch], bgm->clock_hz);
-        out.vol[ch]  = bgm->state.vol[ch];
+        out.vol[ch] = 4 + (bgm->state.vol[ch] >> 1) + (bgm->state.vol[ch] >> 2);   /* 75% VOL */
+
         if (bgm->state.vol[ch] < 0x0f) used_hw[ch] = 1;
     }
 
@@ -375,9 +385,8 @@ struct vgm_stream *sfx;
         out.vol[3]     = sfx->state.vol[3];
     } else {
         out.noise_ctrl = bgm->state.noise_ctrl;
-        out.vol[3]     = bgm->state.vol[3];
+        out.vol[3] = 4 + (bgm->state.vol[3] >> 1) + (bgm->state.vol[3] >> 2);   /* 75% VOL */
     }
-
     
     /* encode into packet of deltas */
     for (ch = 0; ch < 3; ch++) {
@@ -520,7 +529,7 @@ main(argc, argv)
 int argc;
 char **argv;
 {
-    struct vgm_stream bgm, sfx;
+    struct vgm_stream bgm, sfx[4], *currsfx;
     int fdtty, ret, i, ispaused = 0;
     int tempo = 1;
     int looptime = 0;
@@ -551,8 +560,12 @@ char **argv;
 
 
     vgm_init(&bgm);
-    vgm_init(&sfx);
+    vgm_init(&sfx[0]);
+    vgm_init(&sfx[1]);
+    vgm_init(&sfx[2]);
+    vgm_init(&sfx[3]);
 
+    currsfx = sfx;
     mixerlogging = NULL;
     for (i = 1; i < argc; i++)
     {
@@ -588,26 +601,21 @@ char **argv;
             }
         }
         else
-        if (sfx.buf == 0)
+        if (currsfx->buf == 0)
         {
             /* optional sfx */
             printf("sfx: %s\n", argv[i]);
-            if (vgm_load(&sfx, argv[i], 0) < 0)
+            if (vgm_load(currsfx, argv[i], 0) < 0)
             {
                 close(sound_fd);
                 exit(1);
             }
+            /* turn off */
+            currsfx->active = 0;
+            currsfx++;
         }
     }
 
-    if (sfx.buf == 0)
-        printf("sfx: %s\n", "** not specified ***");
-
-    if (mixerlogging)
-    {
-        fprintf(mixerlogging, "\033[1H");
-        fprintf(mixerlogging, "\033[1;12r");
-    }
 
 #ifdef TEK4404
     i = open("/dev/sound", 1);
@@ -616,7 +624,7 @@ char **argv;
 #endif
     vgm_mixer_init(i, tempo);
 
-    while (bgm.active || sfx.active) 
+    while (bgm.active)
     {
 #ifdef TEK4404
         gtty(fdtty, &new_term_settings);
@@ -643,8 +651,15 @@ char **argv;
             }
             else
             if (inputbuffer[0] == '1')
-                vgm_retrigger(&sfx);
-    }
+            {
+                vgm_retrigger(&sfx[0]);
+            }
+            else
+            if (inputbuffer[0] == '2')
+            {
+                vgm_retrigger(&sfx[1]);
+            }
+        }
 #endif
         if (ispaused)
         {
