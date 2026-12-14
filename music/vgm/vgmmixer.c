@@ -33,11 +33,6 @@ int sound_fd;
 
 int logging = 0;
 
-/* Pending /dev/sound packet buffer so we accumulate hold_ticks */
-char pending_pkt[32];
-int pending_len;
-int pending_ticks;
-
 extern char *malloc();
 extern long lseek();
 
@@ -440,7 +435,6 @@ struct vgm_stream* v;
 void silence_psg()
 {
     char mute_pkt[6];
-    flush_pending_packet();
     mute_pkt[0] = 4;
     mute_pkt[1] = (char)0x9f;
     mute_pkt[2] = (char)0xbf;
@@ -466,8 +460,6 @@ int fd,tempo;
     sound_fd = fd;
     set_sound_tempo(tempo);
 
-    pending_len = 1;
-    pending_ticks = 0;
     sn7_state_init(&hw_cache, 0xff);
     hw_cache.noise_ctrl = 0xff;
 
