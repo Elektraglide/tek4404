@@ -95,7 +95,7 @@ struct FORM* tiles[256];
 #define FILLED 60
 
 /* audio */
-struct vgm_stream bgm, sfx;
+struct vgm_stream bgm, sfx[4], *currsfx;
 
 unsigned char scoreline[16] = { EMPTY, 0,1,2,3,4,5,6,7,8,9 };
 
@@ -133,6 +133,24 @@ void handleinputs()
                 shipy += 4;
             if (inputbuffer[0] == 'd')
                 shipx += 4;
+
+            if (inputbuffer[0] == '1')
+            {
+                currsfx = &sfx[0];
+                vgm_retrigger(currsfx);
+            }
+            else
+            if (inputbuffer[0] == '2')
+            {
+                currsfx = &sfx[1];
+                vgm_retrigger(currsfx);
+            }
+            else
+            if (inputbuffer[0] == '3')
+            {
+                currsfx = &sfx[2];
+                vgm_retrigger(currsfx);
+            }
         }
     }
 }
@@ -966,16 +984,27 @@ char *argv[];
     unsigned int shared_page1 = 0x708;
     unsigned int kerneladdr = 0x001000;
 
+    vgm_init(&bgm);
+
     opt_scroll = 1;
     opt_sound = 1;
     for (i = 1; i < argc; i++)
     {
         if (!strcmp(argv[i], "-q"))
             opt_sound = 0;
-
+        else
         if (!strcmp(argv[i], "-ns"))
             opt_scroll = 0;
+        else
+        {
+            /* background track */
+            vgm_load(&bgm, argv[i], 1);
+        }
     }
+
+    /* use default background track */
+    if (bgm.buf == 0)
+        vgm_load(&bgm, "silversurfer.vgm", 1);
 
     /* we need this to resolve symbols in /lib/cmathlib */
     pffinit();
@@ -1021,11 +1050,21 @@ char *argv[];
     nice(-20);
 
     /* load audio soundbanks */
-    vgm_init(&sfx);
-    vgm_init(&bgm);
-    vgm_load(&bgm, "flow.vgm", 1);
+    vgm_init(&sfx[0]);
+    vgm_load(&sfx[0], "laserShoot0.vgm", 0);
+    vgm_init(&sfx[1]);
+    vgm_load(&sfx[1], "powerUp0.vgm", 0);
+    vgm_init(&sfx[2]);
+    vgm_load(&sfx[2], "explosion0.vgm", 0);
+    vgm_init(&sfx[3]);
+    sfx[0].active = 0;
+    sfx[1].active = 0;
+    sfx[2].active = 0;
+    sfx[3].active = 0;
+
     snd_fd = open("/dev/sound", 1);
     vgm_mixer_init(snd_fd, 1);
+    currsfx = &sfx[0];
 
     SaveDisplayState(&ds);
 
@@ -1297,24 +1336,19 @@ char *argv[];
             RectBoxDrawX(&r, 4, &bb);
         }
 
-        /* wait for vblank so we know viewport has been applied */
-        wait_vblank();
-
         if (opt_sound)
         {
-            short catchup = framenum - currframenum;
-
-            while (catchup >= 0)
-            {
-                /* use busy wait to double step 60Hz audio */
-                vgm_tick_stream(&bgm);
-                mix_and_emit_frame(&bgm, &sfx);
-                vgm_tick_stream(&bgm);
-                mix_and_emit_frame(&bgm, &sfx);
-
-                catchup -= 1;
-            }
+            /* use busy wait to double step 60Hz audio */
+            vgm_tick_stream(&bgm);
+            vgm_tick_stream(currsfx);
+            mix_and_emit_frame(&bgm, currsfx);
+            vgm_tick_stream(&bgm);
+            vgm_tick_stream(currsfx);
+            mix_and_emit_frame(&bgm, currsfx);
         }
+
+        /* wait for vblank so we know viewport has been applied */
+        wait_vblank();
 
         currframenum = framenum;
 
