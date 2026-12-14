@@ -13,7 +13,10 @@
 *
 * single precision traps
 *
+	global _FsetStat
+	global _itof
 	global _ftoi
+	global _ftoir
 	global _addf
 	global _subf
 	global _mulf
@@ -22,11 +25,34 @@
 
 	text
 
+_FsetStat link a6,#0
+	move.l 8(a6),d0
+	move.l #FsetStat,d2
+	trap #12
+	unlk a6
+	rts
+
+*
+* itof(a)
+*
+_itof	move.l 4(sp),d0
+	move.l #FItoF,d2
+	trap #sysfp
+	rts	
+
 *
 * ftoi(a)
 *
 _ftoi	move.l 4(sp),d0
 	move.l #FFtoIf,d2
+	trap #sysfp
+	rts	
+
+*
+* ftoir(a)
+*
+_ftoir	move.l 4(sp),d0
+	move.l #FFtoIr,d2
 	trap #sysfp
 	rts	
 

@@ -7,8 +7,8 @@
 
 typedef union
 {
-    int iv;
     float fv;
+    int iv;
 } real;
 
 typedef struct
@@ -25,6 +25,7 @@ typedef struct
 
 
 extern int ftoi();
+extern int ftori();
 extern int mulf();
 extern int divf();
 extern int addf();
@@ -34,4 +35,5 @@ extern int maddf();
 extern int vmmulf();
 extern int vmdivf();
 extern int vmaddf();
+extern int vmsubf();
 
