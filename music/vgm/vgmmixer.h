@@ -26,7 +26,7 @@ extern int vgm_mixer_init();
 extern void vgm_init();
 extern int vgm_load();
 extern void vgm_tick_stream();
-extern void mix_and_emit_frame();
+extern int mix_and_emit_frame();
 extern void vgm_retrigger();
 extern void silence_psg();
 
