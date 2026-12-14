@@ -623,6 +623,7 @@ char **argv;
     i = open("NUL", 1);
 #endif
     vgm_mixer_init(i, tempo);
+    currsfx = &sfx[0];
 
     while (bgm.active)
     {
@@ -652,12 +653,23 @@ char **argv;
             else
             if (inputbuffer[0] == '1')
             {
-                vgm_retrigger(&sfx[0]);
+                printf("SFX#0\n");
+                currsfx = &sfx[0];
+                vgm_retrigger(currsfx);
             }
             else
             if (inputbuffer[0] == '2')
             {
-                vgm_retrigger(&sfx[1]);
+                printf("SFX#1\n");
+                currsfx = &sfx[1];
+                vgm_retrigger(currsfx);
+            }
+            else
+            if (inputbuffer[0] == '3')
+            {
+                printf("SFX#2\n");
+                currsfx = &sfx[2];
+                vgm_retrigger(currsfx);
             }
         }
 #endif
@@ -672,12 +684,12 @@ char **argv;
             start = EGetTime();
                 /* call twice */
                 vgm_tick_stream(&bgm);
-                vgm_tick_stream(&sfx);
-                loopbytes += mix_and_emit_frame(&bgm, &sfx);
+                vgm_tick_stream(currsfx);
+                loopbytes += mix_and_emit_frame(&bgm, currsfx);
 #ifdef USE_30HZ
                 vgm_tick_stream(&bgm);
-                vgm_tick_stream(&sfx);
-                loopbytes += mix_and_emit_frame(&bgm, &sfx);
+                vgm_tick_stream(currsfx);
+                loopbytes += mix_and_emit_frame(&bgm, currsfx);
 #endif
             finish = EGetTime();
             looptime += (finish - start);
