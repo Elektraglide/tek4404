@@ -1,8 +1,23 @@
 #include <stdio.h>
+#include <math.h>
 #include <fcntl.h>
 #include <signal.h>
 #ifdef TEK4404
 #include <sys/sgtty.h>
+#include "/tek/mathstuff/mathf.h"
+#else
+#define EGetTime(A) 0
+#define pause() 0
+typedef union
+{
+    float fv;
+    int iv;
+} real;
+#define itof(A) ((float)A)
+#define addf(A,B) (A+B)
+#define subf(A,B) (A-B)
+#define mulf(A,B) (A*B)
+#define divf(A,B) (A/B)
 #endif
 
 #include "vgmmixer.h"
@@ -75,6 +90,55 @@ int data;
         }
     }
 }
+
+#ifdef TEK4404
+/* any param passing of float will be converted to double, so pretend they are int.. */
+int fasterlog2(x)
+real x;
+{
+    static float c1 = 1.1920928955078125e-7;
+    static float c2 = 126.94269504;
+
+    return subf(mulf(itof(x.iv), *(int *)&c1), *(int*)&c2);
+}
+#endif
+
+int sn7_to_midi(divider, clock_hz)
+unsigned int divider, clock_hz;
+{
+#ifdef TEK4404
+    static float twelve = 12.0 * 1.442695040888;
+    static float fourforty = 440.0;
+
+    /* K&R does not support float ops (only double) */
+    real freq;
+    if (divider == 0) divider = 1;
+    freq.iv = divf(itof(clock_hz), itof(divider << 5));
+    return 69 + ftoir(mulf(*(int*)&twelve, fasterlog2(divf(freq.iv, *(int*)&fourforty)) ));
+#else
+    float freq;
+    if (divider == 0) divider = 1;
+    freq = (float)clock_hz / (float)(divider << 5);
+    return 69 + (int)(12.0 * (float)log(freq / 440.0) * 1.442695040888 + 0.5);
+#endif
+}
+
+char names[] = "CCDDEFFGGAAB";
+char sharp[] = "-#-#--#-#-#-";
+char* midi_symbol(result, midi)
+char* result;
+int midi;
+{
+    short n = midi % 12;
+    short l = midi / 12 - 3;
+
+    result[0] = names[n];
+    result[1] = sharp[n];
+    result[2] = '0' + l;
+
+    return result;
+}
+
 
 unsigned int scale_freq(raw, vgm_clock)
 unsigned int raw;
@@ -218,35 +282,37 @@ struct vgm_stream *v;
     v->sample_acc -= SAMPLES_PER_TICK;
 }
 
-flush_pending_packet()
+flush_packet(pkt, pktlen)
+unsigned char* pkt;
+short pktlen;
 {
-    if (pending_ticks > 0) {
 
-        /* never emit a 0-byte packet */
-        if (pending_len == 1)
-            pending_pkt[pending_len++] = 0x90 | (hw_cache.vol[0] & 0x0f);
+    /* never emit a 0-byte packet; we need to maintain timing, so send a NULLop */
+    if (pktlen == 1)
+        pkt[pktlen++] = 0x90 | (hw_cache.vol[0] & 0x0f);
 
-        pending_pkt[0] = (char)(pending_len - 1);
+    pkt[0] = (unsigned char)(pktlen - 1);
 
-        /* hold time set from last packet write time */
-        pending_pkt[pending_len++] = (char)pending_ticks;
-        write(sound_fd, pending_pkt, pending_len);
-        pending_ticks = 0;
-        pending_len = 1;
-    }
+    /* hold time */
+    pkt[pktlen++] = 1;
+    write(sound_fd, pkt, pktlen);
 }
 
-void mix_and_emit_frame(bgm, sfx)
+char hexdigit[] = "0123456789ABCDEF";
+char statusline[] = "A-1:0X  B-1:0X  C-1:0X  NN:0X\n";
+int mix_and_emit_frame(bgm, sfx)
 struct vgm_stream *bgm;
 struct vgm_stream *sfx;
 {
     struct sn7_state out;
     short used_hw[3];
-    char delta[24];
+    unsigned char delta[24];
     short d_idx, ch, c, target;
 
+    /* reserve space for length byte */
+    d_idx = 1;
+
     /* rescale frequencies and mark used channels */
-    d_idx = 0;
     for (ch = 0; ch < 3; ch++) {
         used_hw[ch] = 0;
         out.raw_freq[ch] = scale_freq(bgm->state.raw_freq[ch], bgm->clock_hz);
@@ -285,6 +351,7 @@ struct vgm_stream *sfx;
         out.vol[3]     = bgm->state.vol[3];
     }
 
+    
     /* encode into packet of deltas */
     for (ch = 0; ch < 3; ch++) {
         if (out.raw_freq[ch] != hw_cache.raw_freq[ch]) {
@@ -292,46 +359,69 @@ struct vgm_stream *sfx;
             delta[d_idx++] = (char)((out.raw_freq[ch] >> 4) & 0x3f);
             hw_cache.raw_freq[ch] = out.raw_freq[ch];
 
-            if (logging) {
-                printf("%6d\033[7m%2.2x\033[0m", out.raw_freq[ch], out.vol[ch]);
-            }
+            midi_symbol(statusline + ch * 8, sn7_to_midi(out.raw_freq[ch], bgm->clock_hz));
         }
         else
         {
-            if (logging) {
-                c = 8; while (--c >= 0) putchar('.');
-            }
+            statusline[ch * 8 + 0] = '.';
+            statusline[ch * 8 + 1] = '.';
+            statusline[ch * 8 + 2] = '.';
         }
+
         if (out.vol[ch] != hw_cache.vol[ch]) {
             delta[d_idx++] = (char)(0x90 | (ch << 5) | (out.vol[ch] & 0x0f));
             hw_cache.vol[ch] = out.vol[ch];
+
+            statusline[ch * 8 + 4 + 0] = '0';
+            statusline[ch * 8 + 4 + 1] = hexdigit[out.vol[ch]];
+        }
+        else
+        {
+            statusline[ch * 8 + 4 + 0] = '.';
+            statusline[ch * 8 + 4 + 1] = '.';
         }
     }
-    if (logging) putchar('\n');
 
     if (out.noise_ctrl != hw_cache.noise_ctrl) {
         delta[d_idx++] = (char)(0xe0 | (out.noise_ctrl & 0x07));
         hw_cache.noise_ctrl = out.noise_ctrl;
+        statusline[3 * 8 + 0] = hexdigit[out.noise_ctrl >> 4];
+        statusline[3 * 8 + 1] = hexdigit[out.noise_ctrl & 15];
+
+        if ((out.noise_ctrl & 3) == 3) 
+            c = out.raw_freq[2];
+        else
+            c = TEK_CLOCK >> (9 << (out.noise_ctrl & 3));
+        midi_symbol(statusline + 3 * 8, sn7_to_midi(c, bgm->clock_hz));
     }
+    else
+    {
+        statusline[3 * 8 + 0] = '.';
+        statusline[3 * 8 + 1] = '.';
+        statusline[3 * 8 + 2] = '.';
+    }
+
     if (out.vol[3] != hw_cache.vol[3]) {
         delta[d_idx++] = (char)(0xf0 | (out.vol[3] & 0x0f));
         hw_cache.vol[3] = out.vol[3];
+
+        statusline[3 * 8 + 3] = hexdigit[out.vol[3] >> 4];
+        statusline[3 * 8 + 4] = hexdigit[out.vol[3] & 15];
+    }
+    else
+    {
+        statusline[3 * 8 + 3] = '.';
+        statusline[3 * 8 + 4] = '.';
     }
 
-    /* If registers changed, flush the previous packet and start a new one */
-    if (d_idx > 0) {
-        flush_pending_packet();
-        for (c = 0; c < d_idx; c++) {
-            pending_pkt[pending_len++] = delta[c];
-        }
-        pending_ticks = 1;
-    } else {
-        /* Nothing changed this frame: extend hold duration (cap at 250 ticks) */
-        pending_ticks++;
-        if (pending_ticks >= 8) {
-            flush_pending_packet();
-        }
+    if (d_idx > 1)
+    {
+        if (mixerlogging) printf(statusline);
     }
+
+    flush_packet(delta, d_idx);
+
+    return d_idx;
 }
 
 void vgm_retrigger(v)
@@ -480,7 +570,11 @@ char **argv;
         printf("\033[1;12r");
     }
 
+#ifdef TEK4404
     i = open("/dev/sound", 1);
+#else
+    i = open("NUL", 1);
+#endif
     vgm_mixer_init(i, tempo);
 
     while (bgm.active || sfx.active) 
