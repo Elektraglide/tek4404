@@ -22,7 +22,16 @@ typedef union
 
 #include "vgmmixer.h"
 
-#define USE_30HZxx
+#define USE_30HZ
+static FILE* serial;
+#define NORMTEXT "\033[0m"
+#define REDTEXT "\033[0;91m"
+#define GREENTEXT "\033[92;1m"
+#define YELLOWTEXT "\033[93;1m"
+#define BLUETEXT "\033[94;1m"
+#define MAGENTATEXT "\033[95;1m"
+#define WHITETEXT "\033[1;97m"
+
 
 #define SAMPLES_PER_TICK (735)
 
@@ -31,7 +40,7 @@ long TEK_CLOCK = 3150000;
 struct sn7_state hw_cache;
 int sound_fd;
 
-int logging = 0;
+static FILE *mixerlogging = NULL;
 
 extern char *malloc();
 extern long lseek();
@@ -512,11 +521,17 @@ char **argv;
     vgm_init(&bgm);
     vgm_init(&sfx);
 
+    mixerlogging = NULL;
     for (i = 1; i < argc; i++)
     {
         if (!strcmp(argv[i], "-v"))
         {
-            logging = 1;
+            mixerlogging = stdout;
+        }
+        else
+        if (!strcmp(argv[i], "-vcomm"))
+        {
+            mixerlogging = serial;
         }
         else
         if (!strcmp(argv[i], "-s")) /* running at 2x speed */
@@ -556,10 +571,10 @@ char **argv;
     if (sfx.buf == 0)
         printf("sfx: %s\n", "** not specified ***");
 
-    if (logging)
+    if (mixerlogging)
     {
-        printf("\033[1H");
-        printf("\033[1;12r");
+        fprintf(mixerlogging, "\033[1H");
+        fprintf(mixerlogging, "\033[1;12r");
     }
 
 #ifdef TEK4404
