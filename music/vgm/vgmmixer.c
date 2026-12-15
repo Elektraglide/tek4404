@@ -342,7 +342,7 @@ struct vgm_stream *sfx;
 {
     struct sn7_state out;
     short used_hw[3];
-    unsigned char delta[24];
+    unsigned char delta[32];
     short d_idx, ch, c, target;
 
     /* reserve space for length byte */
