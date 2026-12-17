@@ -213,27 +213,30 @@ char **argv;
 
    setup();
 
-   printf("Starting 8192 mat33 FPreg transforms\n");
-   t1 = time(NULL);
-   fpregxform(dst, src, &mat, 8192);
-   t2 = time(NULL);
-   printf("FINISHED %d\n", t2 - t1);
-
    printf("Starting 8192 mat33 original transforms\n");
    t1 = time(NULL);
    origxform(dst, src, &mat, 8192);
    t2 = time(NULL);
    printf("FINISHED %d\n", t2 - t1);
 
-   printf("Starting 8192 mat33 transforms\n");
+   printf("Starting 16384 mat33 transforms\n");
    t1 = time(NULL);
+   xform(dst, src, &mat, 8192);
    xform(dst, src, &mat, 8192);
    t2 = time(NULL);
    printf("FINISHED %d\n", t2 - t1);
 
-   printf("Starting 8192 mat33 asm transforms\n");
+   printf("Starting 16384 mat33 asm transforms\n");
    t1 = time(NULL);
    asmxform(dst, src, &mat, 8192);
+   asmxform(dst, src, &mat, 8192);
+   t2 = time(NULL);
+   printf("FINISHED %d\n", t2 - t1);
+
+   printf("Starting 16384 mat33 FPreg transforms\n");
+   t1 = time(NULL);
+   fpregxform(dst, src, &mat, 8192);
+   fpregxform(dst, src, &mat, 8192);
    t2 = time(NULL);
    printf("FINISHED %d\n", t2 - t1);
 

@@ -283,6 +283,8 @@ _vmload4567f
     move.w 4(a0),d0
     dbpl d1,00b
 
+  	rts
+*****************EARLY ********
     move.l (a1)+,d0
     swap d0
     move.w #$be,8(a0)
