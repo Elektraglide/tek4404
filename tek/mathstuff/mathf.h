@@ -24,6 +24,7 @@ typedef struct
 } mat33;
 
 
+extern int setFSR();
 extern int ftoi();
 extern int ftori();
 extern int mulf();
@@ -32,6 +33,9 @@ extern int addf();
 extern int subf();
 extern int maddf();
 
+extern int _vmload0123f();
+extern int _vmload4567f();
+extern int vmdotf();
 extern int vmmulf();
 extern int vmdivf();
 extern int vmaddf();

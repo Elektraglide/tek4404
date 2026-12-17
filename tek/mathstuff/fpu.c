@@ -10,7 +10,7 @@ typedef union {
 typedef struct{
 	unsigned int dummy;
 	dword data;
-	volatile dword status;
+	dword status;
 
 	/* SPC slave */
     dword select;
@@ -112,11 +112,41 @@ register int count;
 
 	while (count--)
 	{
-		dst->x.iv = vmaddf(vmaddf(vmmul(src->x.iv, mat->row0.x.iv), vmmulf(src->y.iv, mat->row1.x.iv)), vmmulf(src->z.iv, mat->row2.x.iv));
-		dst->y.iv = vmaddf(vmaddf(vmmul(src->x.iv, mat->row0.y.iv), vmmulf(src->y.iv, mat->row1.y.iv)), vmmulf(src->z.iv, mat->row2.y.iv));
-		dst->z.iv = vmaddf(vmaddf(vmmul(src->x.iv, mat->row0.z.iv), vmmulf(src->y, mat->row1.z.iv)), vmmulf(src->z.iv, mat->row2.z.iv));
+		dst->x.iv = vmaddf(vmaddf(vmmulf(src->x.iv, mat->row0.x.iv), vmmulf(src->y.iv, mat->row1.x.iv)), vmmulf(src->z.iv, mat->row2.x.iv));
+		dst->y.iv = vmaddf(vmaddf(vmmulf(src->x.iv, mat->row0.y.iv), vmmulf(src->y.iv, mat->row1.y.iv)), vmmulf(src->z.iv, mat->row2.y.iv));
+		dst->z.iv = vmaddf(vmaddf(vmmulf(src->x.iv, mat->row0.z.iv), vmmulf(src->y, mat->row1.z.iv)), vmmulf(src->z.iv, mat->row2.z.iv));
 		src++;
 		dst++;
+	}
+}
+
+void fpregxform(dst, src, mat, loopcount)
+register vec3* dst;
+register vec3* src;
+mat33* mat;
+register int loopcount;
+{
+	register int count;
+
+	vmload0123f(mat->row0.x.iv, mat->row1.x.iv, mat->row2.x.iv, mat->row2.x.iv);
+	count = loopcount;
+	while (count--)
+	{
+		dst->x.iv = vmdotf(src);
+	}
+
+	vmload0123f(mat->row0.y.iv, mat->row1.y.iv, mat->row2.y.iv, mat->row2.y.iv);
+	count = loopcount;
+	while (count--)
+	{
+		dst->y.iv = vmdotf(src);
+	}
+
+	vmload0123f(mat->row0.z.iv, mat->row1.z.iv, mat->row2.z.iv, mat->row2.z.iv);
+	count = loopcount;
+	while (count--)
+	{
+		dst->z.iv = vmdotf(src);
 	}
 }
 
@@ -148,32 +178,47 @@ char **argv;
 {
    short ans,busy;
    long t1,t2;
-   
+   real result;
+
+   pffinit();
+
  mapped_fpu = (ns32081 *)phys(2);    	
  if (mapped_fpu)
  {
    register ns32081 *ptr = mapped_fpu;
+   int res;
 
    printf("using mapped fpu at 0x%8.8x\n", ptr);	
 
-   ptr->select.v16[0] = 0xbe; 	/* broadcast slave ID */
-   ptr->data.v16[0] = 0x3142;	/* FMUL */
-   ptr->data.v32 = 0x0fda4049;	/* little endian 3.1415926 */
-   ptr->data.v32 = 0x00004000;	/* little endian 2.0 */
-  
-   ans = 16;
-   do
+   /* explicit write/read to ns32081 */
    {
-     busy = ptr->status.v16[0];
-     if (busy == 0) break;
-   } while (--ans != -1);
+	   ptr->select.v16[0] = 0xbe; 	/* broadcast slave ID */
+	   ptr->data.v16[0] = 0x3142;	/* FMUL */
+	   ptr->data.v32 = 0x0fda4049;	/* little endian 3.1415926 */
+	   ptr->data.v32 = 0x00004000;	/* little endian 2.0 */
 
-   printf("busy = 0x%4.4x (%d)\n",busy,ans);
+	   ans = 16;
+	   do
+	   {
+		   busy = ptr->status.v16[0];
+		   if (busy == 0) break;
+	   } while (--ans != -1);
 
-   printf("result = 0x%8.8x\n",ptr->data.v32);    
+	   printf("busy = 0x%4.4x (%d)\n", busy, ans);
 
+	   res = ptr->data.v32;
+	   result.iv = (res >> 16) | (res << 16);
+	   printf("result = 0x%8.8x  %f\n", result.iv, result.fv);
+   }
 
    setup();
+
+   printf("Starting 8192 mat33 FPreg transforms\n");
+   t1 = time(NULL);
+   fpregxform(dst, src, &mat, 8192);
+   t2 = time(NULL);
+   printf("FINISHED %d\n", t2 - t1);
+
    printf("Starting 8192 mat33 original transforms\n");
    t1 = time(NULL);
    origxform(dst, src, &mat, 8192);
