@@ -181,12 +181,8 @@ int _varargs;
     val4 = va_arg(p, unsigned int);
     va_end(p);
 
-    printf("\033[%d;%dr\033[%dH",CMDWIN,CMDWIN+CMDWINH, CMDWINH);
     printf("LOG: ");
     printf(fmt, val1, val2, val3, val4);
-
-    /* we dont know what is the current window, so.. */
-    printf("\033[1;20r");
 
     return 0;
 }
