@@ -605,7 +605,7 @@ char **argv;
       /* show stack contents */
       if (spval != oldspval)
       {
-        sprintf(buffer, "d %8s\n", sp);
+        sprintf(buffer, "d %8s\n", sp_string);
         write(master, buffer, strlen(buffer));
         rc = readdebug(master, buffer, sizeof(buffer));
         printf("\033[6HSP = ");
