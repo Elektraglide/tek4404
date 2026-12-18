@@ -28,7 +28,7 @@ char buffer[4096];
 retainedwin regwindow;
 
 /* extracted info */
-char sp[9], pc[9];
+char sp_string[9], pc_string[9];
 long spval, pcval;
 long oldspval, oldpcval;
 char nextinstr[16];
@@ -399,10 +399,6 @@ char* buff;
     char* line2 = strchr(line1, '\n') + 1;
     char* line3 = strchr(line2, '\n') + 1;
 
-    memcpy(sp, line2 + 67, 8);
-    spval = _atoh(sp);
-    memcpy(pc, line3 + 16, 8);
-    pcval = _atoh(pc);
 }
 
 void parsedisassembly(buff)
@@ -413,6 +409,10 @@ char* buff;
 
     memcpy(nextinstr, line1, end - line1);
     nextinstr[end - line1] = '\0';
+    memcpy(sp_string, line2 + 67, 8);
+    spval = _atoh(sp_string);
+    memcpy(pc_string, line3 + 16, 8);
+    pcval = _atoh(pc_string);
 }
 
 void printoutput(buff)
