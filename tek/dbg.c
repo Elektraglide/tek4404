@@ -241,11 +241,12 @@ int buflen;
     }
 
     total = 0;
-    while (1)
+    while (buflen > 0)
     {
         rc = read(master, buf, buflen);
         if (rc > 0)
         {
+
             buf += rc;
             buflen -= rc;
             total += rc;
@@ -422,14 +423,14 @@ char **argv;
 {
     int ptfd[2];
 	int rc;
-	char *ptr, ch, input[32];
+	char *ptr, ch, input[32], disassembly[32];
     int master, slave;
     int refresh, i;
     struct sgttyb slave_orig_term_settings;
     struct sgttyb new_term_settings;
 
-  /* DECOM */
-  printf("\033[?6h");
+  /* DECOM (region-relative cursor positions) */
+  printf("\033[?6h"); fflush(stdout);
   logit("DECOM enabled\n");
 
   signal(SIGINT, sighandler);
@@ -448,11 +449,29 @@ char **argv;
   master = ptfd[1];
   slave = ptfd[0];
 
-  printf("\033[1;32r\033[2J\033[%dH",CMDWIN-1);
-  printf("\033[7m=============== Dbg v1.1 %s [pid:%d] ===============\033[0m", argv[1], readerpid);
+  printf("\033[r\033[1H\033[2J\033[%dH",CMDWIN-1);
+  printf("\033[7m================== Dbg v1.1 %s [pid:%d] ==================\033[0m", argv[1], readerpid);
+/*  write(master, "M\n", 2);*/
   rc = readdebug(master, buffer, sizeof(buffer));
-  printf("\033[%dH", CMDWIN+CMDWINH-1);
+  printf("\033[%d;%dr\033[%dH>", CMDWIN, CMDWIN + CMDWINH, CMDWINH);
   printf(buffer);
+
+#ifndef MANUAL_LAUNCH
+  /* start executable */
+  strcpy(buffer, "x ");
+  for (i = 2; i < argc; i++)
+      strcat(buffer, argv[i]);
+  strcat(buffer, "\n");
+  write(master, buffer, strlen(buffer));
+  readdebug(master, buffer, sizeof(buffer));
+  printf(buffer);
+
+  /* FIXME: should test iff _main exists */
+  write(master, "b _main\n", strlen("b _main\n"));
+  readdebug(master, buffer, sizeof(buffer));
+  write(master, "g\n", 2);
+  readdebug(master, buffer, sizeof(buffer));
+#endif
 
   /* retained window for reg display */
   regwindow.y = 1;
@@ -466,111 +485,121 @@ char **argv;
       printf("\033[%d;%dr\033[%dH>", CMDWIN, CMDWIN+CMDWINH, CMDWINH);
       fflush(stdout);
 
-      /* read  a single key initially */
-      new_term_settings = slave_orig_term_settings;
-      new_term_settings.sg_flags |= CBREAK;
-      new_term_settings.sg_flags &= ~ECHO;
-      stty(0, &new_term_settings);
-
-      rc = (int)read(0, &ch, 1);
-
-      stty(0, &slave_orig_term_settings);
-
-      switch (ch)
+      /* get input if no pending refresh */
+      if (refresh == 0)
       {
-      case '?':
-          printf("x - create process\n");
-          printf("b - breakpoint\n");
-          printf("s - step in\n");
-          printf("n - step over\n");
-          printf("g - go\n");
-          printf("C - stacktrace\n");
-          printf("t - trace\n");
-          printf("q - quit\n");
-          continue;
-      case 'b':
-          printf("bp "); fflush(stdout);
-          rc = read(0, &input, sizeof(input));
-          sprintf(buffer, "b %s\n", input);
-          write(master, buffer, strlen(buffer));
-          rc = readdebug(master, buffer, sizeof(buffer));
-          /* printf("%s\n", buffer); */
-          break;
-      case 'g':
-          printf("go\n"); fflush(stdout);
-          write(master, "g\n", 2);
-          readdebug(master, buffer, sizeof(buffer));
-          printf(buffer);
-          break;
-      case 'n':
-          printf("next\n"); fflush(stdout);
-          write(master, "S\n", 2);
-          readdebug(master, buffer, sizeof(buffer));
-          /* debugger prints new PC address info, then function output, then "Task XYZ stopped..." */
-          printoutput(strchr(buffer, '\n') + 1);
-          break;
-      case 'q':
-          printf("quit y/n? "); fflush(stdout);
-          read(0, &input, sizeof(input));
-          if (input[0] == 'y')
-          {
-              sighandler(0);
+          /* read  a single key initially */
+          new_term_settings = slave_orig_term_settings;
+          new_term_settings.sg_flags |= CBREAK;
+          new_term_settings.sg_flags &= ~ECHO;
+          stty(0, &new_term_settings);
 
-              write(master, "q\n", 2);
+          rc = (int)read(0, &ch, 1);
+
+          stty(0, &slave_orig_term_settings);
+
+          switch (ch)
+          {
+          case '?':
+              printf("x - create process\n");
+              printf("b - breakpoint\n");
+              printf("s - step in\n");
+              printf("n - step over\n");
+              printf("g - go\n");
+              printf("C - stacktrace\n");
+              printf("t - trace\n");
+              printf("q - quit\n");
+              continue;
+          case 'b':
+              printf("bp "); fflush(stdout);
+              rc = read(0, &input, sizeof(input));
+              sprintf(buffer, "b %s\n", input);
+              write(master, buffer, strlen(buffer));
+              rc = readdebug(master, buffer, sizeof(buffer));
+              printf("%s", buffer);
+              break;
+          case 'd':
+              printf("disassem "); fflush(stdout);
+              rc = read(0, &disassembly, sizeof(disassembly));
+              ptr = strchr(disassembly, '\n');
+              if (ptr)
+                  *ptr = '\0';
+              break;
+          case 'g':
+              printf("go\n"); fflush(stdout);
+              write(master, "g\n", 2);
               readdebug(master, buffer, sizeof(buffer));
               printf(buffer);
-          }
-          break;
-      case 'r':
-          refresh = 1;
-          break;
-      case 's':
-          printf("step\n"); fflush(stdout);
-          write(master, "s\n", 2);
-          readdebug(master, buffer, sizeof(buffer));
-          /* remove Task XYZ stopped at... */
-          printoutput(buffer);
-          break;
-      case 't':
-          printf("trace\n"); fflush(stdout);
-          write(master, "T\n", 2);
+              break;
+          case 'n':
+              printf("next\n"); fflush(stdout);
+              write(master, "S\n", 2);
+              readdebug(master, buffer, sizeof(buffer));
+              /* debugger prints new PC address info, then function output, then "Task XYZ stopped..." */
+              printoutput(strchr(buffer, '\n') + 1);
+              break;
+          case 'q':
+              printf("quit y/n? "); fflush(stdout);
+              read(0, &input, sizeof(input));
+              if (input[0] == 'y')
+              {
+                  sighandler(0);
 
-          /* show lines as they are produced */
-          while (1)
-          {
-              readdebugline(master, buffer, sizeof(buffer));
+                  write(master, "q\n", 2);
+                  readdebug(master, buffer, sizeof(buffer));
+                  printf(buffer);
+              }
+              break;
+          case 'r':
+              refresh = 1;
+              break;
+          case 's':
+              printf("step\n"); fflush(stdout);
+              write(master, "s\n", 2);
+              readdebug(master, buffer, sizeof(buffer));
+              /* remove Task XYZ stopped at... */
+              printoutput(buffer);
+              break;
+          case 't':
+              printf("trace\n"); fflush(stdout);
+              write(master, "T\n", 2);
+
+              /* show lines as they are produced */
+              while (1)
+              {
+                  readdebugline(master, buffer, sizeof(buffer));
+                  printf(buffer);
+                  if (buffer[0] == 0x3f)
+                      break;
+              }
+              break;
+#ifdef MANUAL_LAUNCH
+          case 'x':
+              printf("args: "); fflush(stdout);
+              read(0, &input, sizeof(input));
+              if (input[0] == '\n')
+              {
+                  printf("<none> "); fflush(stdout);
+                  input[0] = 0;
+              }
+
+              sprintf(buffer, "x %s\n", input);
+              write(master, buffer, strlen(buffer));
+              readdebug(master, buffer, sizeof(buffer));
               printf(buffer);
-              if (buffer[0] == 0x3f)
-                  break;
+              refresh = 1;
+              break;
+#endif
+          case 'C':
+              printf("call stack:\n");
+              write(master, "C\n", 2);
+              readdebug(master, buffer, sizeof(buffer));
+              printf(buffer);
+              break;
+          default:
+              continue;
           }
-          break;
-      case 'x':
-          printf("args: "); fflush(stdout);
-          read(0, &input, sizeof(input));
-          if (input[0] == '\n')
-          {
-              printf("<none> "); fflush(stdout);
-              input[0] = 0;
-          }
-
-          sprintf(buffer, "x %s\n", input);
-          write(master, buffer, strlen(buffer));
-          readdebug(master, buffer, sizeof(buffer));
-          printf(buffer);
-          refresh = 1;
-          break;
-      case 'C':
-          printf("call stack:\n");
-          write(master, "C\n", 2);
-          readdebug(master, buffer, sizeof(buffer));
-          printf(buffer);
-          break;
-      default:
-          continue;
       }
-
-      /* refresh register display */
-      printf("\033[1;10r\033[1H");
 
       /* get register state */
       write(master, "r\n", 2);
@@ -580,6 +609,9 @@ char **argv;
       /* was it a branch to a new location? */
       if (abs((pcval - oldpcval)) > 6)
           refresh = 1;
+
+      /* refresh register display */
+      printf("\033[1;10r\033[1H");
 
       if (refresh)
       {
@@ -602,12 +634,24 @@ char **argv;
         oldspval = spval;
       }
 
+      if (pcval != oldpcval)
+      {
+          /* go back to current PC disassembly */
+          disassembly[0] = 0;
+      }
+
       /* refresh code display */
       printf("\033[%d;%dr\033[1H", CODEWIN, CODEWIN + CODEWINH);
 
-      /* get disassembly
-      (more than we need because we want N line) */
-      sprintf(buffer, "i %06x,%06x\n", pcval, pcval + 32);
+      /* get disassembly */
+      ptr = pc_string;
+      if (disassembly[0])
+      {
+          ptr = disassembly;
+          refresh = 1;
+      }
+      /* (more than we need because we want N line) */
+      sprintf(buffer, "i %s,%s+20\n", ptr, ptr);
       write(master, buffer, strlen(buffer));
       rc = readdebug(master, buffer, sizeof(buffer));
 
