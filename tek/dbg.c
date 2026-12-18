@@ -399,16 +399,6 @@ char* buff;
     char* line2 = strchr(line1, '\n') + 1;
     char* line3 = strchr(line2, '\n') + 1;
 
-}
-
-void parsedisassembly(buff)
-char* buff;
-{
-    char* line1 = strchr(buff, '\n') + 1;
-    char* end = strchr(line1, ' ') + 1;
-
-    memcpy(nextinstr, line1, end - line1);
-    nextinstr[end - line1] = '\0';
     memcpy(sp_string, line2 + 67, 8);
     spval = _atoh(sp_string);
     memcpy(pc_string, line3 + 16, 8);
@@ -621,7 +611,6 @@ char **argv;
       sprintf(buffer, "i %06x,%06x\n", pcval, pcval + 32);
       write(master, buffer, strlen(buffer));
       rc = readdebug(master, buffer, sizeof(buffer));
-      parsedisassembly(buffer);
 
       /* full redraw or 1 line redraw */
       if (refresh)
