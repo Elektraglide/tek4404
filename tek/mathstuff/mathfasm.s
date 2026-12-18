@@ -19,6 +19,7 @@
 * single precision traps
 *
 	global _setFSR
+    global _getFSR
 	global _itof
 	global _ftoi
 	global _ftoir
@@ -33,6 +34,12 @@
 _setFSR link a6,#0
 	move.l 8(a6),d0
 	move.l #FsetStat,d2
+	trap #12
+	unlk a6
+	rts
+
+_getFSR link a6,#0
+	move.l #FgetStat,d2
 	trap #12
 	unlk a6
 	rts
@@ -157,7 +164,6 @@ _vmgetreg
 
     move.w #$be,8(a0)
     move.w #(MOV_FP0_IMM>>8)|(MOV_FP0_IMM<<8),(a0)
-    move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
@@ -168,7 +174,6 @@ _vmgetreg
 
     move.w #$be,8(a0)
     move.w #(MOV_FP1_IMM>>8)|(MOV_FP1_IMM<<8),(a0)
-    move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
@@ -179,7 +184,6 @@ _vmgetreg
 
     move.w #$be,8(a0)
     move.w #(MOV_FP2_IMM>>8)|(MOV_FP2_IMM<<8),(a0)
-    move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
@@ -190,7 +194,6 @@ _vmgetreg
 
     move.w #$be,8(a0)
     move.w #(MOV_FP3_IMM>>8)|(MOV_FP3_IMM<<8),(a0)
-    move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
@@ -206,40 +209,40 @@ _vmgetreg
 _vmload0123f
 	link a6,#0
 	move.l #$7de004,a0
-	move.l 8(a6),d0
-    swap d0
     move.w #$be,8(a0)
     move.w #(MOV_IMM_FP0>>8)|(MOV_IMM_FP0<<8),(a0)
+	move.l 8(a6),d0
+    swap d0
     move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
     dbpl d1,00b
 
-	move.l 12(a6),d0
-    swap d0
     move.w #$be,8(a0)
     move.w #(MOV_IMM_FP1>>8)|(MOV_IMM_FP1<<8),(a0)
+	move.l 12(a6),d0
+    swap d0
     move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
     dbpl d1,00b
 
-	move.l 16(a6),d0
-    swap d0
     move.w #$be,8(a0)
     move.w #(MOV_IMM_FP2>>8)|(MOV_IMM_FP2<<8),(a0)
+	move.l 16(a6),d0
+    swap d0
     move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
     dbpl d1,00b
 
-	move.l 20(a6),d0
-    swap d0
     move.w #$be,8(a0)
     move.w #(MOV_IMM_FP3>>8)|(MOV_IMM_FP3<<8),(a0)
+	move.l 20(a6),d0
+    swap d0
     move.l d0,(a0)
     move #32,d1
 00
@@ -253,30 +256,30 @@ _vmload0123f
 _vmload4567f
 	move.l 4(sp),a1
 	move.l #$7de004,a0
-    move.l (a1)+,d0
-    swap d0
     move.w #$be,8(a0)
     move.w #(MOV_IMM_FP4>>8)|(MOV_IMM_FP4<<8),(a0)
+    move.l (a1)+,d0
+    swap d0
     move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.l (a1)+,d0
-    swap d0
     move.w #$be,8(a0)
     move.w #(MOV_IMM_FP5>>8)|(MOV_IMM_FP5<<8),(a0)
+    move.l (a1)+,d0
+    swap d0
     move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.l (a1)+,d0
-    swap d0
     move.w #$be,8(a0)
     move.w #(MOV_IMM_FP6>>8)|(MOV_IMM_FP6<<8),(a0)
+    move.l (a1)+,d0
+    swap d0
     move.l d0,(a0)
     move #32,d1
 00
@@ -285,10 +288,10 @@ _vmload4567f
 
   	rts
 *****************EARLY ********
-    move.l (a1)+,d0
-    swap d0
     move.w #$be,8(a0)
     move.w #(MOV_IMM_FP7>>8)|(MOV_IMM_FP7<<8),(a0)
+    move.l (a1)+,d0
+    swap d0
     move.l d0,(a0)
     move #32,d1
 00
@@ -305,7 +308,6 @@ _vmdotf
 	move.l #$7de004,a0
     move.w #$be,8(a0)
     move.w #(MUL_FP0_FP4>>8)|(MUL_FP0_FP4<<8),(a0)
-    move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
@@ -313,7 +315,6 @@ _vmdotf
 
     move.w #$be,8(a0)
     move.w #(MUL_FP1_FP5>>8)|(MUL_FP1_FP5<<8),(a0)
-    move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
@@ -321,7 +322,6 @@ _vmdotf
 
     move.w #$be,8(a0)
     move.w #(MUL_FP2_FP6>>8)|(MUL_FP2_FP6<<8),(a0)
-    move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
@@ -329,7 +329,6 @@ _vmdotf
 
     move.w #$be,8(a0)
     move.w #(ADD_FP5_FP4>>8)|(ADD_FP5_FP4<<8),(a0)
-    move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
@@ -345,7 +344,6 @@ _vmdotf
 
     move.w #$be,8(a0)
     move.w #(MOV_FP4_IMM>>8)|(MOV_FP4_IMM<<8),(a0)
-    move.l d0,(a0)
     move #32,d1
 00
     move.w 4(a0),d0
@@ -388,9 +386,9 @@ _vmmulf
     move.l d0,(a0)
     move.l d1,(a0)+
     move #32,d1
-L3
+00
     move.w (a0),d0
-    dbpl d1,L3
+    dbpl d1,00b
     move.l -(a0),d0
 	swap d0
 
@@ -464,4 +462,3 @@ L6
 	rts
 
 	end
-

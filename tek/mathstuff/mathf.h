@@ -25,6 +25,7 @@ typedef struct
 
 
 extern int setFSR();
+extern int getFSR();
 extern int ftoi();
 extern int ftori();
 extern int mulf();
