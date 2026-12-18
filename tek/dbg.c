@@ -432,6 +432,9 @@ char **argv;
     struct sgttyb slave_orig_term_settings;
     struct sgttyb new_term_settings;
 
+  /* DECOM */
+  printf("\033[?6h");
+  logit("DECOM enabled\n");
 
   signal(SIGINT, sighandler);
 
