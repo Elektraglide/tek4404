@@ -42,3 +42,6 @@ extern int vmdivf();
 extern int vmaddf();
 extern int vmsubf();
 
+extern int BADvmmulf();
+extern int rawLFSR();
+extern int rawSFSR();

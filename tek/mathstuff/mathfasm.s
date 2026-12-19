@@ -1,6 +1,11 @@
 	lib sysdef
 	lib sysfloat
 
+    global _BADvmmulf
+    global _rawSFSR
+    global _rawLFSR
+
+
 *
 * memory-mapped FPU functions
 *
@@ -29,7 +34,80 @@
 	global _divf
 	global _maddf
 
+* macros for building operators
+* Uniflex asm does not support parameters in macros, so this is quite nasty but helps a bit
+* Flipping to LE is also quite nasty and done inline
+
+SRCREG		equ	11
+DSTREG		equ 6
+FOP9		equ 3
+FOP11		equ 2
+
+* vector load helpers
+MOV_IMM_FP0		equ (1<<FOP11)+$1+(8<<SRCREG)+(0<<DSTREG)
+MOV_IMM_FP1		equ (1<<FOP11)+$1+(8<<SRCREG)+(1<<DSTREG)
+MOV_IMM_FP2		equ (1<<FOP11)+$1+(8<<SRCREG)+(2<<DSTREG)
+MOV_IMM_FP3		equ (1<<FOP11)+$1+(8<<SRCREG)+(3<<DSTREG)
+MOV_IMM_FP4		equ (1<<FOP11)+$1+(8<<SRCREG)+(4<<DSTREG)
+MOV_IMM_FP5		equ (1<<FOP11)+$1+(8<<SRCREG)+(5<<DSTREG)
+MOV_IMM_FP6		equ (1<<FOP11)+$1+(8<<SRCREG)+(6<<DSTREG)
+MOV_IMM_FP7		equ (1<<FOP11)+$1+(8<<SRCREG)+(7<<DSTREG)
+
+* dot product helpers
+MUL_FP0_FP4		equ (12<<FOP11)+$1+(0<<SRCREG)+(4<<DSTREG)
+MUL_FP1_FP5		equ (12<<FOP11)+$1+(1<<SRCREG)+(5<<DSTREG)
+MUL_FP2_FP6		equ (12<<FOP11)+$1+(2<<SRCREG)+(6<<DSTREG)
+MUL_FP3_FP7		equ (12<<FOP11)+$1+(3<<SRCREG)+(7<<DSTREG)
+ADD_FP5_FP4		equ (0<<FOP11)+$1+(5<<SRCREG)+(4<<DSTREG)
+ADD_FP6_FP4		equ (0<<FOP11)+$1+(6<<SRCREG)+(4<<DSTREG)
+ADD_FP7_FP4		equ (0<<FOP11)+$1+(7<<SRCREG)+(4<<DSTREG)
+
+ADD_IMM_IMM		equ (0<<FOP11)+$1+(8<<SRCREG)+(8<<DSTREG)
+SUB_IMM_IMM		equ (4<<FOP11)+$1+(8<<SRCREG)+(8<<DSTREG)
+MUL_IMM_IMM		equ (12<<FOP11)+$1+(8<<SRCREG)+(8<<DSTREG)
+DIV_IMM_IMM		equ (8<<FOP11)+$1+(8<<SRCREG)+(8<<DSTREG)
+
+* get
+MOV_FP0_IMM		equ (1<<FOP11)+$1+(0<<SRCREG)+(8<<DSTREG)
+MOV_FP1_IMM		equ (1<<FOP11)+$1+(1<<SRCREG)+(8<<DSTREG)
+MOV_FP2_IMM		equ (1<<FOP11)+$1+(2<<SRCREG)+(8<<DSTREG)
+MOV_FP3_IMM		equ (1<<FOP11)+$1+(3<<SRCREG)+(8<<DSTREG)
+MOV_FP4_IMM		equ (1<<FOP11)+$1+(4<<SRCREG)+(8<<DSTREG)
+MOV_FP5_IMM		equ (1<<FOP11)+$1+(5<<SRCREG)+(8<<DSTREG)
+MOV_FP6_IMM		equ (1<<FOP11)+$1+(6<<SRCREG)+(8<<DSTREG)
+MOV_FP7_IMM		equ (1<<FOP11)+$1+(7<<SRCREG)+(8<<DSTREG)
+
 	text
+
+* no swap direct LOAD and STORE of FSR
+_rawLFSR
+	link a6,#0
+	move.l #$7de004,a0
+	move.l 8(a6),d0
+    move.w #$3e,8(a0)
+    move.w #$b42,(a0)
+    move.l d0,(a0)+
+    move #32,d1
+0
+    move.w (a0),d0
+    dbpl d1,0b
+	unlk a6
+	rts
+
+_rawSFSR
+	link a6,#0
+	move.l #$7de004,a0
+    move.w #$3e,8(a0)
+    move.w #$3342,(a0)
+    move #32,d1
+0
+    move.w 4(a0),d0
+    dbpl d1,0b
+    move.l (a0),d0
+	unlk a6
+	rts
+
+
 
 _setFSR link a6,#0
 	move.l 8(a6),d0
@@ -116,46 +194,6 @@ _maddf	move.l 4(sp),d0
 	trap #sysfp
 	rts	
 
-* macros for building operators
-* Uniflex asm does not support parameters in macros, so this is quite nasty but helps a bit
-* Flipping to LE is also quite nasty
-
-SRCREG		equ	11
-DSTREG		equ 6
-FOP9		equ 3
-FOP11		equ 2
-
-* vector load helpers
-MOV_IMM_FP0		equ (1<<FOP11)+$1+(8<<SRCREG)+(0<<DSTREG)
-MOV_IMM_FP1		equ (1<<FOP11)+$1+(8<<SRCREG)+(1<<DSTREG)
-MOV_IMM_FP2		equ (1<<FOP11)+$1+(8<<SRCREG)+(2<<DSTREG)
-MOV_IMM_FP3		equ (1<<FOP11)+$1+(8<<SRCREG)+(3<<DSTREG)
-
-MOV_IMM_FP4		equ (1<<FOP11)+$1+(8<<SRCREG)+(4<<DSTREG)
-MOV_IMM_FP5		equ (1<<FOP11)+$1+(8<<SRCREG)+(5<<DSTREG)
-MOV_IMM_FP6		equ (1<<FOP11)+$1+(8<<SRCREG)+(6<<DSTREG)
-MOV_IMM_FP7		equ (1<<FOP11)+$1+(8<<SRCREG)+(7<<DSTREG)
-
-* dot product helpers
-MUL_FP0_FP4		equ (12<<FOP11)+$1+(0<<SRCREG)+(4<<DSTREG)
-MUL_FP1_FP5		equ (12<<FOP11)+$1+(1<<SRCREG)+(5<<DSTREG)
-MUL_FP2_FP6		equ (12<<FOP11)+$1+(2<<SRCREG)+(6<<DSTREG)
-
-ADD_FP5_FP4		equ (0<<FOP11)+$1+(5<<SRCREG)+(4<<DSTREG)
-ADD_FP6_FP4		equ (0<<FOP11)+$1+(6<<SRCREG)+(4<<DSTREG)
-MOV_FP4_IMM		equ (1<<FOP11)+$1+(4<<SRCREG)+(8<<DSTREG)
-
-* testing
-ADD_IMM_IMM		equ (0<<FOP11)+$1+(8<<SRCREG)+(8<<DSTREG)
-MUL_IMM_IMM		equ (12<<FOP11)+$1+(8<<SRCREG)+(8<<DSTREG)
-MOV_FP0_IMM		equ (1<<FOP11)+$1+(0<<SRCREG)+(8<<DSTREG)
-MOV_FP1_IMM		equ (1<<FOP11)+$1+(1<<SRCREG)+(8<<DSTREG)
-MOV_FP2_IMM		equ (1<<FOP11)+$1+(2<<SRCREG)+(8<<DSTREG)
-MOV_FP3_IMM		equ (1<<FOP11)+$1+(3<<SRCREG)+(8<<DSTREG)
-** FP4
-MOV_FP5_IMM		equ (1<<FOP11)+$1+(5<<SRCREG)+(8<<DSTREG)
-MOV_FP6_IMM		equ (1<<FOP11)+$1+(6<<SRCREG)+(8<<DSTREG)
-MOV_FP7_IMM		equ (1<<FOP11)+$1+(7<<SRCREG)+(8<<DSTREG)
 
 _vmgetreg
 	link a6,#0
@@ -374,7 +412,7 @@ L0
 	unlk a6
 	rts
 
-_vmmulf
+_BADvmmulf
 	link a6,#0
 	move.l #$7de004,a0
 	move.l 8(a6),d0
@@ -383,6 +421,34 @@ _vmmulf
 	swap d1
     move.w #$be,8(a0)
     move.w #12610,(a0)
+    move.l d0,(a0)
+    move.l d1,(a0)+
+    move #32,d1
+00
+    move.w (a0),d0
+    dbpl d1,00b
+    swap d0
+    move.l d0,d1
+    move.l -(a0),d0
+	swap d0
+
+* read STATUS after result, does it screw stuff?
+* hiword is original status, loword is late read status
+    move.w 4(a0),d1
+    move.l d1,d0
+
+	unlk a6
+	rts
+
+_vmmulf
+	link a6,#0
+	move.l #$7de004,a0
+	move.l 8(a6),d0
+	move.l 12(a6),d1
+    swap d0
+	swap d1
+    move.w #$be,8(a0)
+    move.w #(MUL_IMM_IMM>>8)|(MUL_IMM_IMM<<8),(a0)
     move.l d0,(a0)
     move.l d1,(a0)+
     move #32,d1
@@ -403,7 +469,7 @@ _vmdivf
     swap d0
 	swap d1
     move.w #$be,8(a0)
-    move.w #$2142,(a0)
+    move.w #(DIV_IMM_IMM>>8)|(DIV_IMM_IMM<<8),(a0)
     move.l d0,(a0)
     move.l d1,(a0)+
     move #32,d1
@@ -426,7 +492,7 @@ _vmaddf
 	swap d1
 
     move.w #$be,8(a0)
-    move.w #322,(a0)
+    move.w #(ADD_IMM_IMM>>8)|(ADD_IMM_IMM<<8),(a0)
     move.l d0,(a0)
     move.l d1,(a0)+
     move #32,d1
@@ -448,7 +514,7 @@ _vmsubf
 	swap d1
 
     move.w #$be,8(a0)
-    move.w #$1142,(a0)
+    move.w #(SUB_IMM_IMM>>8)|(SUB_IMM_IMM<<8),(a0)
     move.l d0,(a0)
     move.l d1,(a0)+
     move #32,d1

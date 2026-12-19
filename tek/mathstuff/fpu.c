@@ -189,8 +189,10 @@ char **argv;
    int res;
 
    printf("using mapped fpu at 0x%8.8x\n", ptr);	
+   setFSR(0);
 
    /* explicit write/read to ns32081 */
+   if (0)
    {
 	   ptr->select.v16[0] = 0xbe; 	/* broadcast slave ID */
 	   ptr->data.v16[0] = 0x3142;	/* FMUL */
@@ -211,13 +213,37 @@ char **argv;
 	   printf("result = 0x%8.8x  %f\n", result.iv, result.fv);
    }
 
-   setup();
 
-   printf("Starting 8192 mat33 original transforms\n");
+   setup();
+   res = 0x12345678;
+   printf("rawLFSR(%08.8x)\n",res);
+   rawLFSR(res);
+   printf("rawSFSR = %08.8x\n", rawSFSR());
+
+   setFSR(0);
+   printf("vmmulf(%f, %f) with extra status read\n", src[0].x.fv, src[0].y.fv);
+   result.iv = BADvmmulf(src[0].x.iv, src[0].x.iv);
+   printf("late reading status %08.8X\n", result.iv);
+   printf("getFSR = %08.8x\n", getFSR());
+
+   printf("does FPU still work?\n");
+   result.iv = vmmulf(src[0].x.iv, src[0].y.iv);
+   printf("%f * %f = %f\n", src[0].x.fv, src[0].y.fv, result.fv);
+   printf("getFSR = %08.8x\n", getFSR());
+
+   setFSR(0);
+   printf("FSR=0; does FPU still work?\n");
+   result.iv = vmmulf(src[0].x.iv, src[0].y.iv);
+   printf("%f * %f = %f\n", src[0].x.fv, src[0].y.fv, result.fv);
+   printf("getFSR = %08.8x\n", getFSR());
+
+#if 0
+   printf("Starting 8192 mat33 double transforms\n");
    t1 = time(NULL);
    origxform(dst, src, &mat, 8192);
    t2 = time(NULL);
    printf("FINISHED %d\n", t2 - t1);
+#endif
 
    printf("Starting 16384 mat33 float transforms (mapped NS32081)\n");
    t1 = time(NULL);
