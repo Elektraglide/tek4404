@@ -38,6 +38,9 @@
 * Uniflex asm does not support parameters in macros, so this is quite nasty but helps a bit
 * Flipping to LE is also quite nasty and done inline
 
+FORMAT9     equ $3e
+FORMAT11     equ $be
+
 SRCREG		equ	11
 DSTREG		equ 6
 FOP9		equ 3
@@ -84,7 +87,7 @@ _rawLFSR
 	link a6,#0
 	move.l #$7de004,a0
 	move.l 8(a6),d0
-    move.w #$3e,8(a0)
+    move.w #FORMAT9,8(a0)
     move.w #$b42,(a0)
     move.l d0,(a0)+
     move #32,d1
@@ -97,7 +100,7 @@ _rawLFSR
 _rawSFSR
 	link a6,#0
 	move.l #$7de004,a0
-    move.w #$3e,8(a0)
+    move.w #FORMAT9,8(a0)
     move.w #$3342,(a0)
     move #32,d1
 0
@@ -200,7 +203,7 @@ _vmgetreg
 	move.l #$7de004,a0
 	move.l 8(a6),a1
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_FP0_IMM>>8)|(MOV_FP0_IMM<<8),(a0)
     move #32,d1
 00
@@ -210,7 +213,7 @@ _vmgetreg
     swap d0
     move.l d0,(a1)+
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_FP1_IMM>>8)|(MOV_FP1_IMM<<8),(a0)
     move #32,d1
 00
@@ -220,7 +223,7 @@ _vmgetreg
     swap d0
     move.l d0,(a1)+
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_FP2_IMM>>8)|(MOV_FP2_IMM<<8),(a0)
     move #32,d1
 00
@@ -230,7 +233,7 @@ _vmgetreg
     swap d0
     move.l d0,(a1)+
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_FP3_IMM>>8)|(MOV_FP3_IMM<<8),(a0)
     move #32,d1
 00
@@ -247,7 +250,7 @@ _vmgetreg
 _vmload0123f
 	link a6,#0
 	move.l #$7de004,a0
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_IMM_FP0>>8)|(MOV_IMM_FP0<<8),(a0)
 	move.l 8(a6),d0
     swap d0
@@ -257,7 +260,7 @@ _vmload0123f
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_IMM_FP1>>8)|(MOV_IMM_FP1<<8),(a0)
 	move.l 12(a6),d0
     swap d0
@@ -267,7 +270,7 @@ _vmload0123f
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_IMM_FP2>>8)|(MOV_IMM_FP2<<8),(a0)
 	move.l 16(a6),d0
     swap d0
@@ -277,7 +280,7 @@ _vmload0123f
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_IMM_FP3>>8)|(MOV_IMM_FP3<<8),(a0)
 	move.l 20(a6),d0
     swap d0
@@ -294,7 +297,7 @@ _vmload0123f
 _vmload4567f
 	move.l 4(sp),a1
 	move.l #$7de004,a0
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_IMM_FP4>>8)|(MOV_IMM_FP4<<8),(a0)
     move.l (a1)+,d0
     swap d0
@@ -304,7 +307,7 @@ _vmload4567f
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_IMM_FP5>>8)|(MOV_IMM_FP5<<8),(a0)
     move.l (a1)+,d0
     swap d0
@@ -314,7 +317,7 @@ _vmload4567f
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_IMM_FP6>>8)|(MOV_IMM_FP6<<8),(a0)
     move.l (a1)+,d0
     swap d0
@@ -326,7 +329,7 @@ _vmload4567f
 
   	rts
 *****************EARLY ********
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_IMM_FP7>>8)|(MOV_IMM_FP7<<8),(a0)
     move.l (a1)+,d0
     swap d0
@@ -344,35 +347,35 @@ _vmdotf
     lea 4(sp),sp
 
 	move.l #$7de004,a0
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MUL_FP0_FP4>>8)|(MUL_FP0_FP4<<8),(a0)
     move #32,d1
 00
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MUL_FP1_FP5>>8)|(MUL_FP1_FP5<<8),(a0)
     move #32,d1
 00
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MUL_FP2_FP6>>8)|(MUL_FP2_FP6<<8),(a0)
     move #32,d1
 00
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(ADD_FP5_FP4>>8)|(ADD_FP5_FP4<<8),(a0)
     move #32,d1
 00
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(ADD_FP6_FP4>>8)|(ADD_FP6_FP4<<8),(a0)
     move.l d0,(a0)
     move #32,d1
@@ -380,7 +383,7 @@ _vmdotf
     move.w 4(a0),d0
     dbpl d1,00b
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MOV_FP4_IMM>>8)|(MOV_FP4_IMM<<8),(a0)
     move #32,d1
 00
@@ -399,7 +402,7 @@ _vmftoi
 	move.l #$7de004,a0
 	move.l 8(a6),d0
     swap d0
-    move.w #$3e,8(a0)
+    move.w #FORMAT9,8(a0)
     move.w #$3f42,(a0)
     move.l d0,(a0)+
     move #32,d1
@@ -419,7 +422,7 @@ _BADvmmulf
 	move.l 12(a6),d1
     swap d0
 	swap d1
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #12610,(a0)
     move.l d0,(a0)
     move.l d1,(a0)+
@@ -447,7 +450,7 @@ _vmmulf
 	move.l 12(a6),d1
     swap d0
 	swap d1
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(MUL_IMM_IMM>>8)|(MUL_IMM_IMM<<8),(a0)
     move.l d0,(a0)
     move.l d1,(a0)+
@@ -468,7 +471,7 @@ _vmdivf
 	move.l 12(a6),d1
     swap d0
 	swap d1
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(DIV_IMM_IMM>>8)|(DIV_IMM_IMM<<8),(a0)
     move.l d0,(a0)
     move.l d1,(a0)+
@@ -491,7 +494,7 @@ _vmaddf
     swap d0
 	swap d1
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(ADD_IMM_IMM>>8)|(ADD_IMM_IMM<<8),(a0)
     move.l d0,(a0)
     move.l d1,(a0)+
@@ -513,7 +516,7 @@ _vmsubf
     swap d0
 	swap d1
 
-    move.w #$be,8(a0)
+    move.w #FORMAT11,8(a0)
     move.w #(SUB_IMM_IMM>>8)|(SUB_IMM_IMM<<8),(a0)
     move.l d0,(a0)
     move.l d1,(a0)+
