@@ -225,17 +225,20 @@ char **argv;
    result.iv = BADvmmulf(src[0].x.iv, src[0].x.iv);
    printf("late reading status %08.8X\n", result.iv);
    printf("getFSR = %08.8x\n", getFSR());
+   printf("rawSFSR = %08.8x\n", rawSFSR());
 
    printf("does FPU still work?\n");
    result.iv = vmmulf(src[0].x.iv, src[0].y.iv);
    printf("%f * %f = %f\n", src[0].x.fv, src[0].y.fv, result.fv);
    printf("getFSR = %08.8x\n", getFSR());
+   printf("rawSFSR = %08.8x\n", rawSFSR());
 
    setFSR(0);
    printf("FSR=0; does FPU still work?\n");
    result.iv = vmmulf(src[0].x.iv, src[0].y.iv);
    printf("%f * %f = %f\n", src[0].x.fv, src[0].y.fv, result.fv);
    printf("getFSR = %08.8x\n", getFSR());
+   printf("rawSFSR = %08.8x\n", rawSFSR());
 
 #if 0
    printf("Starting 8192 mat33 double transforms\n");
