@@ -288,6 +288,8 @@ double a,b;
 
 
 
+#ifdef USE_C
+
 SFVALUE
 __addsf3 (a, b)
      FLOAT_ARG_TYPE a, b;
@@ -295,7 +297,6 @@ __addsf3 (a, b)
   union flt_or_int intify;
   return INTIFY (FLOATIFY (a) + FLOATIFY (b));
 }
-
 
 
 SFVALUE
@@ -350,6 +351,7 @@ __divsf3 (a, b)
   return INTIFY (FLOATIFY (a) / FLOATIFY (b));
 }
 
+#endif
 
 
 SFVALUE
