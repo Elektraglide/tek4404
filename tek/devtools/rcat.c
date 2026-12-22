@@ -31,6 +31,7 @@ extern char *basename();
 #include <stdlib.h>
 #include <unistd.h>
 #include <libgen.h>
+
 #endif
 
 /* MMU page size */
@@ -40,6 +41,17 @@ extern char *basename();
 /* Xfer entrypoint */
 #define ENTRYPOINT "Start"
 #define ENTRYPOINTLEN 5
+
+typedef struct {
+    unsigned char magic[2];
+    unsigned char dlen1[3];
+    unsigned char dlen2[3];
+} catalogheader;
+
+typedef struct {
+    unsigned char magic;
+    char name[22];
+} catalogentry;
 
 /* cmd line options */
 int verbose = 0;
@@ -56,7 +68,7 @@ int rcslog()
 
     timestamp = time(NULL);
     ts = localtime(&timestamp);
-    sprintf(rcs, "rcat %2.2d-%2.2d-%4.4d %2.2d:%2.2d",
+    sprintf(rcs, "rcat %2.2d-%2.2d-%4.4d %2.2d:%2.2d\n",
         ts->tm_mday, ts->tm_mon+1, ts->tm_year+1900,
         ts->tm_hour, ts->tm_min);
 
@@ -162,7 +174,7 @@ int finaloffset;
 	
 	if (len > 0)
 	{
-		if (verbose==2) fprintf(stderr, "%.*s: symbol from %s\n", len, name, inputs[unit].srcfile);
+		if (verbose==2) fprintf(stderr, "%08.8x: %.*s: symbol from %s\n", finaloffset, len, name, inputs[unit].srcfile);
 	
 		/* generate a hash for this string */
 		/* Larson hash */
@@ -182,15 +194,16 @@ int finaloffset;
 		sptr = abucket->symbols;
 		while(i--)
 		{
-			if (sptr->namehash == hval) return 1;
-			sptr++;
+      /* fallthru to update any fields */
+      if (sptr->namehash == hval) break;
+      sptr++;
 		}
 
 		/* add it and resize if needed */
-		abucket->symbols[abucket->symbolcount].srcunit = unit;
-		abucket->symbols[abucket->symbolcount].namehash = hval;
-		abucket->symbols[abucket->symbolcount].segment = segment;
-		abucket->symbols[abucket->symbolcount].finaloffset = finaloffset;
+		sptr->srcunit = unit;
+		sptr->namehash = hval;
+		sptr->segment = segment;
+		sptr->finaloffset = finaloffset;
 		
 		abucket->symbolcount++;
 		if (abucket->symbolcount >= abucket->symbolmax)
@@ -245,6 +258,18 @@ typedef struct
 	int lastentry;
 } set;
 
+int ismember(results,unit)
+set *results;
+int unit;
+{
+	int i;
+	for(i=0; i<results->lastentry; i++)
+	{
+		if (results->members[i] == unit)
+			return 1;
+	}
+  return 0;
+}
 
 int addmember(results,unit)
 set *results;
@@ -306,8 +331,9 @@ int kind;
 	header = (PH *)inputs[unitid].content;
 
 	if (verbose==2) fprintf(stderr, "%.*s searching %s\n", depth, "  ", inputs[unitid].srcfile);
-
-	rd = inputs[unitid].content + sizeof(PH) + ntohl(header->textsize) + ntohl(header->datasize);
+  depth++;
+  
+  rd = inputs[unitid].relocs;
 	endrd = rd + ntohl(header->relocsize);
 	while(rd < endrd)
 	{
@@ -318,25 +344,28 @@ int kind;
 
 		kind = ntohs(rr.kind);
 
-		/* follow external symbols */
-		if (kind & 0x8000)
-		{
-			/* lookup symbol */
-			externalsymbol *es = symbolfind((char *)(rd+sizeof(rr)),ntohs(rr.len));
-			if (es)
-			{
-				if (es->srcunit != unitid)
-					gatherdependence(results, es->srcunit, depth+1);
-			}
-		}
+    /* follow external symbols */
+    if (kind & 0x8000)
+    {
+      char *name = (char *)(rd + sizeof(rr));
+      
+      /* lookup symbol */
+      externalsymbol *es = symbolfind(name,ntohs(rr.len));
+      if (es)
+      {
+        if (verbose==2)
+        {
+          if (!ismember(results, es->srcunit))
+            fprintf(stderr, "%.*s references %s:%s\n", depth, "  ", inputs[es->srcunit].srcfile, name);
+        }
+        
+        if (es->srcunit != unitid)
+          gatherdependence(results, es->srcunit, depth+1);
+      }
+    }
 
-		rd = (char *)(rd+sizeof(rr)) + ntohs(rr.len);
-		/* handle broken len fields */
-		if (ntohs(rr.len) > 9)
-		{
-			while (*rd)
-				rd++;
-		}
+    rd += sizeof(rr);
+    rd += ntohs(rr.len);
 	}
 }
 
@@ -355,6 +384,8 @@ int finaloffset;
   sym.segment = htons(segment);
   sym.len = htons(len);
   
+  if (verbose==2) fprintf(stderr,"%08.8x: %*s\n",finaloffset,len,name);
+  
 	write(out_fd, &sym, sizeof(symbolheader));
 	if (sym.len)
 		write(out_fd, name, ntohs(sym.len));
@@ -372,6 +403,8 @@ int inputcount;
 char outputname[256];
 int fd, out_fd;
 int len,n,j,i = 0;
+int textstart;
+int datastart;
 int bssstart;
 PH ph;
 off_t crp;
@@ -387,11 +420,11 @@ set missing;
 		{
 			if (argv[i][1] == '?')
 			{
-				printf("Concanetates relocatable object files (.r) into a single file\n");
+				printf("Concatenates relocatable object files (.r) into a single file\n");
 				printf("Symbols and relocation records are rebased.\n");
 				printf("In addition, for a full link, rcat also performs:\n");
 				printf("Dependencies are followed from symbol 'Start' to determine\nwhat objects are needed.\n");
-				printf("External symbols are resolved to addresses\n");
+				printf("External symbols are resolved to absolute addresses\n");
 				exit(0);
 			}
 			else
@@ -431,7 +464,8 @@ set missing;
 			{
 				PH header;
 				char *unitname;
-				
+				int namelen;
+        
 				/* read all compile units in file */
 				while(1)
 				{
@@ -442,10 +476,31 @@ set missing;
 
 					if (header.magic[0] != 0x05)
 					{
-						fprintf(stderr, "0x%02x: unknown header type\n",header.magic[0]);
 						/* appears to be some kind of catalog of symbols... */
-							crp = lseek(fd, 0, SEEK_CUR);
-
+            if (header.magic[0] == 0x06)
+            {
+              catalogentry entry;
+              catalogheader *ptr = (catalogheader *)&header;
+#ifdef USE_CATALOG
+              printf("catalog length: %02.2x%02.2x%02.2x\n",ptr->dlen1[0],ptr->dlen1[1],ptr->dlen1[2] );
+              printf("catalog length: %02.2x%02.2x%02.2x\n",ptr->dlen2[0],ptr->dlen2[1],ptr->dlen2[2] );
+              
+              /* rewind to shorter catalogheader */
+              lseek(fd, -sizeof(header)+sizeof(catalogheader), SEEK_CUR);
+              n = (ptr->dlen1[0] << 16) + (ptr->dlen1[1] << 8) + ptr->dlen1[2];
+              n /= sizeof(catalogentry);
+              while(n--)
+              {
+                read(fd, &entry, sizeof(entry));
+                printf("catalog: %s\n", entry.name);
+              }
+#endif
+            }
+            else
+            {
+              fprintf(stderr, "0x%02x: unknown header type\n",header.magic[0]);
+            }
+            crp = lseek(fd, 0, SEEK_CUR);
 						break;
 					}
 					n = sizeof(PH) + ntohl(header.textsize) + ntohl(header.datasize) + ntohl(header.relocsize) + ntohl(header.symbolsize);
@@ -454,7 +509,7 @@ set missing;
 					memcpy(inputs[inputcount].content, &header, sizeof(header));
 					read(fd, inputs[inputcount].content + sizeof(PH), n - sizeof(PH));
 
-					/* worth only loading symbolcs and relocs? */
+					/* worth only loading symbols and relocs? */
 					inputs[inputcount].relocs = inputs[inputcount].content + sizeof(PH) + ntohl(header.textsize) + ntohl(header.datasize);
 					inputs[inputcount].symbols = inputs[inputcount].relocs + ntohl(header.relocsize);
 
@@ -463,62 +518,69 @@ set missing;
 					
 					/* do we have a name for this unit? */
 					unitname = basename(argv[i]);
+					namelen = strlen(unitname);
 					if (ntohs(header.namesize))
-						unitname = inputs[inputcount].content + n - ntohs(header.namesize);
+					{
+						namelen = ntohs(header.namesize);
+						unitname = inputs[inputcount].content + n - namelen;
+					}
 					if (*unitname == '\0')
+					{
 						unitname++;
-						
+						namelen--;
+					}
 					memset(inputs[inputcount].srcfile, 0, sizeof(inputs[inputcount].srcfile));
-					strncpy(inputs[inputcount].srcfile, unitname, sizeof(inputs[inputcount].srcfile));
+					memcpy(inputs[inputcount].srcfile, unitname, namelen);
+					if (verbose==2) fprintf(stderr, "added text:%8.8x data:%8.8lx %s\n", ntohl(header.textsize), ntohl(header.datasize), inputs[inputcount].srcfile);
 					inputcount++;
 					if (inputcount >= MAXINPUTS)
 					{
 					  fprintf(stderr, "too many inputs\n");
 					  exit(2);	
 					}
-					if (verbose==2) fprintf(stderr, "added text:%8.8x data:%8.8lx %s\n", ntohl(header.textsize), ntohl(header.datasize), unitname);
 				}
 				close(fd);
 			}
 		}
 	}
-	if (verbose) fprintf(stderr, "processing %d compile units\n", inputcount);
+	if (verbose) fprintf(stderr, "processing %d compile units.\n", inputcount);
 
 	/* one off initialization */
 	missing.lastentry = 0;
 	buckets[0].symbols = NULL;
 
+#define LINKING
 #ifdef LINKING
 	/* gather all symbols so we can see what is actually referenced */
 	symbolclear();
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
+    
+    char *sdata = inputs[i].symbols;
+    char *endsd = sdata + ntohl(header->symbolsize);
+    while(sdata < endsd)
+    {
+      symbolheader sym;
 
-		char *sdata = inputs[i].symbols;
-		char *endsd = sdata + ntohl(header->symbolsize);
-		while(sdata < endsd)
-		{
-			symbolheader sym;
+      /* aligned for m68k */
+      memcpy(&sym, sdata, sizeof(sym));
 
-			/* aligned for m68k */
-			memcpy(&sym, sdata, sizeof(sym));
+      /* we dont care about finaloffsets, just gathering all symbols */
+      symboladd(i, (char *)(sdata+sizeof(sym)), ntohs(sym.len), ntohs(sym.segment), 0);
 
-			/* we dont care about finaloffsets, just gathering all symbols */
-			symboladd(i, (char *)(sdata+sizeof(sym)), ntohs(sym.len), ntohs(sym.segment), 0);
-
-			/* tek-cc gets this wrong... */
-			sdata = (sdata+sizeof(sym)) + ntohs(sym.len);
-
-			/* NB need to handle broken len? */
-		}
+      /* tek-cc gets this expression wrong as a combined add.. */
+      sdata += sizeof(symbolheader);
+      sdata += ntohs(sym.len);
+    }
 	}
+
 	/* adding predefined loader symbols */
 	symboladd(0, "$$syscall", 9, SEGABS, 0);
 	symboladd(0, "ETEXT", 5, SEGTEXT, 0);
 	symboladd(0, "EDATA", 5, SEGDATA, 0);
 	symboladd(0, "END", 3, SEGBSS, 0);
-	if (verbose) fprintf(stderr, "found %d unique symbols\n", externalsymbolcount);
+	if (verbose) fprintf(stderr, "found %d unique symbols\n", symbolcount());
 	
 	/* if we are performing full link, then walk dependencies to determine working set */
 	if (justcat == 0)
@@ -540,6 +602,7 @@ set missing;
 			fprintf(stderr, "can't find '%s' entrypoint\n",ENTRYPOINT);
 			return -1;
 		}
+    if (verbose==2) fprintf(stderr, "found %d compile units\n", inputcount);
 		
 		/* now we can cull unreferenced compileunits */
 		for(i=0; i<inputcount; i++)
@@ -569,14 +632,14 @@ set missing;
 	ph.namesize = htons(strlen(outputname));
 	if (justcat == 0)
 	{
-		ph.flags = htons(0x8040);
+		ph.flags = htons(0x8040); /* valid xfer + xfer TEXT */
 		ph.xferaddress = htonl(0x00000000);
 	}
 	write(out_fd, &ph, sizeof(ph));
 
 	/* concat text sections and assign final offsets */
 
-	ph.textstart = htonl(0);
+	ph.textstart = htonl(TEXTBASE);
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
@@ -590,17 +653,24 @@ set missing;
 	
 	/* concat data sections (and bss) */
 	ph.datastart = htonl(ntohl(ph.textsize));
+	if (justcat == 0)
+	{
+		/* enforce 4k boundary */
+		ph.datastart = htonl((ntohl(ph.datastart) + (PAGESZ-1)) & -PAGESZ);
+	}
+ 
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
-		lseek(out_fd, ntohl(header->datasize), SEEK_CUR);
+		int rounding = ((ntohl(header->datasize) + 3) & -4) - ntohl(header->datasize);
+		lseek(out_fd, ntohl(header->datasize) + rounding, SEEK_CUR);
+
 		inputs[i].dataoff = ntohl(ph.datasize);
 	
-		ph.datasize = htonl(ntohl(ph.datasize) + ntohl(header->datasize));
+		ph.datasize = htonl(ntohl(ph.datasize) + ntohl(header->datasize) + rounding);
 	}
 
 	/* concat bss sections */
-	bssstart = ntohl(ph.textsize) + ntohl(ph.datasize);
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
@@ -608,15 +678,20 @@ set missing;
 	
 		ph.bsssize = htonl(ntohl(ph.bsssize) + ntohl(header->bsssize));
 	}
-	
+
 #ifdef LINKING
 	/* if this is a full link, we want addresses, not relative offsets */
 	if (justcat == 0)
 	{
-		if (verbose) fprintf(stderr, "BROKEN Generating addresses\n");
-		textstart = 0;
-		datastart = 0;
-		bssstart = 0;
+		textstart = ntohl(ph.textstart);
+		datastart = ntohl(ph.datastart);
+		bssstart = ntohl(ph.datastart) + ntohl(ph.datasize);
+		if (verbose==3) fprintf(stderr, "BROKEN Generating addresses %8.8x %8.8x %8.8x\n",textstart,datastart,bssstart);
+	}
+	else
+	{
+		/* relative offsets */
+		textstart = datastart = bssstart = 0;
 	}
 
 	/* gather all symbols with final offsets */
@@ -636,37 +711,39 @@ set missing;
 			memcpy(&sym, sdata, sizeof(sym));
 
 			/* NB finaloffset relative to section starts */
-			int finaloffset = 0;
+			finaloffset = 0;
 			switch(ntohs(sym.segment))
 			{
 				case SEGTEXT:
-					finaloffset = (ntohl(sym.offset) + inputs[i].textoff);
+					finaloffset = textstart + (ntohl(sym.offset) + inputs[i].textoff);
 					break;
 				case SEGDATA:
-					finaloffset = (ntohl(sym.offset) + inputs[i].dataoff);
+					finaloffset = datastart + (ntohl(sym.offset) + inputs[i].dataoff);
 					break;
 				case SEGBSS:
-					finaloffset = (ntohl(sym.offset) + inputs[i].bssoff);
+					finaloffset = bssstart + (ntohl(sym.offset) + inputs[i].bssoff);
 					break;
 			}
 			
 			symboladd(i, (char *)(sdata+sizeof(sym)), ntohs(sym.len), ntohs(sym.segment), finaloffset);
-			sdata = (char *)(sdata+sizeof(sym)) + ntohs(sym.len);
-			
-			/* NB need to handle broken len? */
+   
+		  sdata += sizeof(symbolheader);
+		  sdata += ntohs(sym.len);
 		}
 	}
 	/* adding predefined loader symbols */
-	symboladd(0, "$$syscall", 9, SEGABS, 0x00004e4f);		// this is an ABS symbol in system.boot,  available elsewhere (systat)?
-	symboladd(0, "ETEXT", 5, SEGTEXT, ntohl(ph.textsize));
-	symboladd(0, "EDATA", 5, SEGDATA, ntohl(ph.textsize) + ntohl(ph.datasize));
-	symboladd(0, "END", 3, SEGBSS, ntohl(ph.textsize) + ntohl(ph.datasize) + ntohl(ph.bsssize));
-	if (verbose) fprintf(stderr, "using %d unique symbols\n", externalsymbolcount);
+  /* this is an ABS symbol for trap#15 instruction used for kernel calls */
+  /* The trap instruction is 16-bits so we shift this up to effect the hiword */
+	symboladd(0, "$$syscall", 9, SEGABS, 0x4e4f0000);
+	symboladd(0, "ETEXT", 5, SEGTEXT, ntohl(ph.textstart) + ntohl(ph.textsize));
+	symboladd(0, "EDATA", 5, SEGDATA, ntohl(ph.datastart) + ntohl(ph.datasize));
+	symboladd(0, "END", 3, SEGBSS, bssstart + ntohl(ph.bsssize));
+	if (verbose) fprintf(stderr, "using %d unique symbols\n", symbolcount());
 
 	/* if this is a full link, we want a xfer address */
 	if (justcat == 0)
 	{
-		ph.flags = htons(0x8040);
+		ph.flags = htons(0x8040);	/* valid xfer + xfer TEXT */
 		ph.xferaddress = htonl(TEXTBASE);
 		rootsymbol = symbolfind(ENTRYPOINT,ENTRYPOINTLEN);
 		if (rootsymbol)
@@ -675,7 +752,6 @@ set missing;
 		}
 	}
 #endif
-	
 
 	/* rebase reloc records and resolve external symbols */
 	n = 0;
@@ -688,44 +764,50 @@ set missing;
 		char *endrd = rd + ntohl(header->relocsize);
 		while(rd < endrd)
 		{
-			relocheader *rr = (relocheader *)rd;
-
-			int kind = ntohs(rr->kind);
-			int *addend;
-
-			/* referencing which segment? */
+			relocheader rr;
+			int kind;
+			int* addend;
 			int addendoffset = 0;
+
+			/* aligned for m68k */
+			memcpy(&rr, rd, sizeof(rr));
+
+			kind = ntohs(rr.kind);
+			/* referencing which segment? */
 			switch(kind & 0xf0)
 			{
 				case 0x00:
 					addendoffset = 0;
 					break;
 				case 0x40:
-					addendoffset = inputs[i].textoff;
+					addendoffset = textstart + inputs[i].textoff;
 					break;
 				case 0x80:
-					addendoffset = inputs[i].dataoff;
+					addendoffset = datastart + inputs[i].dataoff;
 					break;
 				case 0xc0:
-					addendoffset = inputs[i].bssoff;
+					addendoffset = bssstart + inputs[i].bssoff;
 					break;
 			}
 
 #ifdef LINKING
-			// resolve external to internal
-			if (kind & 0x8000)
+			if (justcat == 0)
 			{
-				// lookup final offset
-				externalsymbol *es = symbolfind((char *)(rr+1),ntohs(rr->len));
-				if (es)
+				/* resolve external to internal */
+				if (kind & 0x8000)
 				{
-					fprintf(stderr, "%20s: resolved symbol for %s with symbol in %s\n", (char *)(rr+1), inputs[i].srcfile, inputs[es->srcunit].srcfile);
-					addendoffset = es->finaloffset;
-				}
-				else
-				if (addmissing(&missing, (rd+sizeof(rr)),(int)ntohs(rr.len)))
-				{
-					fprintf(stderr, "%32s: missing symbol for %s\n", (char *)(rr+1), inputs[i].srcfile);
+					/* lookup final offset */
+					externalsymbol *es = symbolfind((rd + sizeof(rr)), ntohs(rr.len));
+					if (es)
+					{
+						if (verbose==2) fprintf(stderr, "%20s: resolved symbol for %s with symbol in %s@%08.8x\n", (rd + sizeof(rr)), inputs[i].srcfile, inputs[es->srcunit].srcfile, es->finaloffset);
+						addendoffset = es->finaloffset;
+					}
+					else
+					if (addmissing(&missing, (rd+sizeof(rr)), (int)ntohs(rr.len)))
+					{
+						fprintf(stderr, "%32s: missing symbol for %s\n", (rd + sizeof(rr)), inputs[i].srcfile);
+					}
 				}
 			}
 #endif
@@ -736,14 +818,14 @@ set missing;
 			{
 				/* TEXT */
 				case 1:
-					addend = (int *)(inputs[i].content + sizeof(PH) + ntohl(rr->offset));
-					rr->offset = htonl(ntohl(rr->offset) + inputs[i].textoff);
+					addend = (int *)(inputs[i].content + sizeof(PH) + ntohl(rr.offset));
+					rr.offset = htonl(ntohl(rr.offset) + inputs[i].textoff);
 					break;
 					
 				/* DATA */
 				case 2:
-					addend = (int *)(inputs[i].content + sizeof(PH) + ntohl(header->textsize) + ntohl(rr->offset));
-					rr->offset = htonl(ntohl(rr->offset) + inputs[i].dataoff);
+					addend = (int *)(inputs[i].content + sizeof(PH) + ntohl(header->textsize) + ntohl(rr.offset));
+					rr.offset = htonl(ntohl(rr.offset) + inputs[i].dataoff);
 					break;
 
 				default:
@@ -751,16 +833,12 @@ set missing;
 					break;
 			}
 
+      /* $$syscall is the 16-bit instruction to call kernel, so its been shifted up to hiword */
 			if (addend)
-				*addend = htonl(ntohl(*addend) + addendoffset);
-
-			rd = (char *)(rr+1) + ntohs(rr->len);
-			/* handle broken len fields */
-			if (ntohs(rr->len) > 9)
-			{
-				while (*rd)
-					rd++;
-			}
+          *addend = htonl(ntohl(*addend) + addendoffset);
+      
+      rd += sizeof(relocheader);
+      rd += ntohs(rr.len);
 
 			/* counting records */
 			n++;
@@ -768,7 +846,7 @@ set missing;
 
 		if (justcat)
 		{
-			write(out_fd, inputs[i].content + sizeof(PH) + ntohl(header->textsize) + ntohl(header->datasize), ntohl(header->relocsize));
+			write(out_fd, inputs[i].relocs, ntohl(header->relocsize));
 			ph.relocsize = htonl(ntohl(ph.relocsize) + ntohl(header->relocsize));
 		}
 	}
@@ -779,52 +857,97 @@ set missing;
 	len = 0;
 	symbolclear();
 	if (stripsymbols == 0)
-	for(i=0; i<inputcount; i++)
-	{
-		PH *header = (PH *)inputs[i].content;
+  {
+    if (justcat == 0)
+      len += symbolemit(out_fd, "$$syscall", 9, SEGABS, 0x00004e4f);
 
-		char *sdata = inputs[i].symbols;
-		char *endsd = sdata + ntohl(header->symbolsize);
-		while(sdata < endsd)
-		{
-			symbolheader sym;
-			
-			/* aligned for m68k */
-			memcpy(&sym, sdata, sizeof(sym));
-			
-			/* only if we have not seen it before */
-			if (!symboladd(i, (char *)(sdata+sizeof(sym)),ntohs(sym.len), ntohs(sym.segment), 0))
-			{
-				n++;
-				switch(ntohs(sym.segment))
-				{
-					case SEGTEXT:
-						sym.offset = htonl(ntohl(sym.offset) + inputs[i].textoff);
-						break;
-					case SEGDATA:
-						sym.offset = htonl(ntohl(sym.offset) + inputs[i].dataoff);
-						break;
-					case SEGBSS:
-						sym.offset = htonl(ntohl(sym.offset) + inputs[i].bssoff);
-						break;
-				}
-
-				write(out_fd, &sym, sizeof(symbolheader));
-				len += sizeof(symbolheader);
-				if (sym.len)
-					write(out_fd, sdata+sizeof(sym), ntohs(sym.len));
-				len += ntohs(sym.len);
-			}
-			
-			sdata = (sdata+sizeof(sym)) + ntohs(sym.len);
-		}
-	}
-	ph.symbolsize = htonl(len);
-	fprintf(stderr, "%d symbols ", n);
-	if (missing.lastentry > 0)
-		fprintf(stderr, "*** %d missing symbols (unresolved)", missing.lastentry);
-	fprintf(stderr,"\n");
+    /* 3 passes to write out in TEXT,DATA,BSS order */
+    for(j=SEGTEXT; j<=SEGBSS; j++)
+    {
+      /* ensure we emit at the right pass */
+      if (justcat == 0)
+      {
+        if (j == SEGTEXT)
+          len += symbolemit(out_fd, "ETEXT", 5, SEGTEXT, ntohl(ph.textstart) + ntohl(ph.textsize));
+        if (j == SEGDATA)
+          len += symbolemit(out_fd, "EDATA", 5, SEGDATA, ntohl(ph.datastart) + ntohl(ph.datasize));
+        if (j == SEGBSS)
+          len += symbolemit(out_fd, "END", 3, SEGBSS, bssstart + ntohl(ph.bsssize));
+      }
     
+      for(i=0; i<inputcount; i++)
+      {
+        PH *header = (PH *)inputs[i].content;
+
+        char *sdata = inputs[i].symbols;
+        char *endsd = sdata + ntohl(header->symbolsize);
+        while(sdata < endsd)
+        {
+          symbolheader sym;
+          char *name;
+          
+          /* aligned for m68k */
+          memcpy(&sym, sdata, sizeof(sym));
+          name = sdata+sizeof(sym);
+          
+          /* filter to just what we're looking for */
+          if (ntohs(sym.segment) == j)
+          {
+            if (justcat == 0)
+            {
+              if (ntohs(sym.kind) & 0x8000)
+              {
+                fprintf(stderr, "error, should not be any external symbols\n");
+              }
+            }
+         
+            switch(ntohs(sym.segment))
+            {
+              case SEGTEXT:
+                sym.offset = htonl(textstart + ntohl(sym.offset) + inputs[i].textoff);
+                break;
+              case SEGDATA:
+                sym.offset = htonl(datastart + ntohl(sym.offset) + inputs[i].dataoff);
+                break;
+              case SEGBSS:
+                sym.offset = htonl(bssstart + ntohl(sym.offset) + inputs[i].bssoff);
+                break;
+            }
+        
+            /* only if we have not seen it before */
+            if (!symboladd(i, name, ntohs(sym.len), ntohs(sym.segment), ntohl(sym.offset)))
+            {
+              n++;
+
+              write(out_fd, &sym, sizeof(symbolheader));
+              len += sizeof(symbolheader);
+              if (sym.len)
+              {
+                write(out_fd, name, ntohs(sym.len));
+                len += ntohs(sym.len);
+              }
+            }
+          }
+    
+          sdata += sizeof(symbolheader);
+          sdata += ntohs(sym.len);
+        }
+      }
+    }
+  }
+	ph.symbolsize = htonl(len);
+	if (verbose) fprintf(stderr, "%d symbols\n", n);
+
+  /* inform incomplete link */
+	if (missing.lastentry > 0)
+  {
+		fprintf(stderr, "*** %d missing symbols (unresolved)\n", missing.lastentry);
+		for(i=0; i<missing.lastentry; i++)
+		{
+      /* need to map missing.members[i] to original string! */
+		}
+  }
+
 	/* RCS section */
 	write(out_fd, rcs, strlen(rcs));
 	
@@ -843,15 +966,18 @@ set missing;
 
 		write(out_fd, inputs[i].content + sizeof(PH), ntohl(header->textsize) + rounding);
 	}
-	
+
+#ifdef IS_NEEDED
 	/* account for rounding */
 	lseek(out_fd, sizeof(PH) + ntohl(ph.datastart), SEEK_SET);
+#endif
 
-	/* write edited datas (accounting for rounding) */
+	/* write edited data (accounting for rounding) */
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
-		write(out_fd, inputs[i].content + sizeof(PH) + ntohl(header->textsize), ntohl(header->datasize));
+		int rounding = ((ntohl(header->datasize) + 3) & -4) - ntohl(header->datasize);
+		write(out_fd, inputs[i].content + sizeof(PH) + ntohl(header->textsize), ntohl(header->datasize)+rounding);
 	}
 
 	close(out_fd);
