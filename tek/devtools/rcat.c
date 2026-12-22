@@ -995,6 +995,14 @@ set missing;
 		fprintf(stderr, "symbolsize= %8.8x\n", ntohl(ph.symbolsize));
 		fprintf(stderr, "rcssize   = %8.8x\n", ntohs(ph.rcssize));
 		fprintf(stderr, "namesize  = %8.8x\n", ntohs(ph.namesize));
+  
+		fprintf(stderr, "\nModule Map\nTEXT     DATA     BSS      MODULE NAME\n");
+    for(i=0; i<inputcount; i++)
+    {
+      PH *header = (PH *)inputs[i].content;
+
+      fprintf(stderr, "%08.8x %08.8x %08.8x %s\n", ntohl(ph.textstart)+inputs[i].textoff, ntohl(ph.datastart)+inputs[i].dataoff, ntohl(ph.datastart)+ntohl(ph.datasize)+inputs[i].bssoff, inputs[i].srcfile);
+    }
 	}
 
   return 0;
