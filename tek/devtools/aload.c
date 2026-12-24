@@ -562,7 +562,7 @@ int findworkingset()
     return 0;
 }
 
-void concatsections(ph, out_fd)
+void concat_rounded_sections(ph, out_fd)
 PH *ph;
 int out_fd;
 {
@@ -695,6 +695,10 @@ int out_fd, textstart, datastart, bssstart;
 					break;
 			}
 
+			/* aligned for m68k, so copy back updated offset */
+			if (justcat)
+				memcpy(rd, &rr, sizeof(rr));
+
 			/* apply addend */
 			if (addend)
 					*addend = htonl(ntohl(*addend) + addendoffset);
@@ -706,6 +710,7 @@ int out_fd, textstart, datastart, bssstart;
 			n++;
 		}
 
+		/* keep reloc record */
 		if (justcat)
 		{
 			write(out_fd, inputs[i].relocs, ntohl(header->relocsize));
@@ -860,7 +865,7 @@ set missing;
 			else
 			if (argv[i][1] == 'o' && argv[i][2] == '=')
 			{
-				strncpy(outputname, basename(argv[i]+3), sizeof(outputname));
+				strncpy(outputname, (argv[i]+3), sizeof(outputname));
 			}
 			else
 			if (argv[i][1] == 'T' && argv[i][2] == '=')
@@ -986,7 +991,7 @@ set missing;
 	ph.source = htons(2);
 	ph.configuration = htons(4);
 	ph.rcssize = htons(rcslog());
-	ph.namesize = htons(strlen(outputname));
+	ph.namesize = htons(strlen(basename(outputname)));
 	if (justcat == 0)
 	{
 		ph.flags = htons(0x8040); /* valid xfer + xfer TEXT */
@@ -994,7 +999,8 @@ set missing;
 	}
 	write(out_fd, &ph, sizeof(ph));
 
-  concatsections(&ph, out_fd);
+	/* place sections */
+  concat_rounded_sections(&ph, out_fd);
 
 #ifdef LINKING
 	/* if this is a full link, we want addresses, not relative offsets */
@@ -1101,7 +1107,7 @@ set missing;
 	write(out_fd, rcs, strlen(rcs));
 	
 	/* name section */
-	write(out_fd, outputname, strlen(outputname));
+	write(out_fd, basename(outputname), strlen(basename(outputname)));
 	
 	/* update header with final values */
 	lseek(out_fd, 0, SEEK_SET);
@@ -1111,22 +1117,14 @@ set missing;
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
-		int rounding = ((ntohl(header->textsize) + 3) & -4) - ntohl(header->textsize);
-
-		write(out_fd, inputs[i].content + sizeof(PH), ntohl(header->textsize) + rounding);
+		write(out_fd, inputs[i].content + sizeof(PH), ntohl(header->textsize));
 	}
-
-#ifdef IS_NEEDED
-	/* account for rounding */
-	lseek(out_fd, sizeof(PH) + ntohl(ph.datastart), SEEK_SET);
-#endif
 
 	/* write edited data (accounting for rounding) */
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
-		int rounding = ((ntohl(header->datasize) + 3) & -4) - ntohl(header->datasize);
-		write(out_fd, inputs[i].content + sizeof(PH) + ntohl(header->textsize), ntohl(header->datasize)+rounding);
+		write(out_fd, inputs[i].content + sizeof(PH) + ntohl(header->textsize), ntohl(header->datasize));
 	}
 
 	close(out_fd);
