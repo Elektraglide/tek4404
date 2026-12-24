@@ -22,15 +22,19 @@
 #define min(A,B)  (A < B ? A : B)
 
 #ifdef TEK4404
+#define ftruncate(A,B)	truncf(A);
 #define CRTFILE "/lib/Cwrapper.r"
+#define LIBPATH "/lib"
 #define ntohl(A) (A)
 #define ntohs(A) (A)
 #define htonl(A) (A)
 #define htons(A) (A)
 #define off_t int
 extern char *basename();
+
 #else
 #define CRTFILE "/Users/adambillyard/projects/tek4404/development/mirror2.0_net2.1/lib/Cwrapper.r"
+#define LIBPATH "/Users/adambillyard/projects/tek4404/development/mirror2.0_net2.1/lib"
 
 #include <stdlib.h>
 #include <unistd.h>
@@ -421,97 +425,97 @@ int finaloffset;
 int addinputmodules(filename)
 char *filename;
 {
-  PH header;
-  char *unitname;
-  int namelen;
-  int fd, n;
-  
-  fd = open(filename, O_RDONLY);
-  if (fd > 0)
-  {
-    /* read all compile units in file */
-    while(1)
-    {
-      n = read(fd, &header, sizeof(header));
-      /* no more units.. */
-      if (n != sizeof(header))
-        break;
+	PH header;
+	char *unitname;
+	int namelen;
+	int fd, n;
+	
+	fd = open(filename, O_RDONLY);
+	if (fd > 0)
+	{
+		/* read all compile units in file */
+		while(1)
+		{
+			n = read(fd, &header, sizeof(header));
+			/* no more units.. */
+			if (n != sizeof(header))
+				break;
 
-      if (header.magic[0] != 0x05)
-      {
-        /* appears to be some kind of catalog of symbols... */
-        if (header.magic[0] == 0x06)
-        {
+			if (header.magic[0] != 0x05)
+			{
+				/* appears to be some kind of catalog of symbols... */
+				if (header.magic[0] == 0x06)
+				{
 #ifdef USE_CATALOG
-          catalogentry entry;
-          catalogheader *ptr = (catalogheader *)&header;
-          printf("catalog length: %02.2x%02.2x%02.2x\n",ptr->dlen1[0],ptr->dlen1[1],ptr->dlen1[2] );
-          printf("catalog length: %02.2x%02.2x%02.2x\n",ptr->dlen2[0],ptr->dlen2[1],ptr->dlen2[2] );
-          
-          /* rewind to shorter catalogheader */
-          lseek(fd, -sizeof(header)+sizeof(catalogheader), SEEK_CUR);
-          n = (ptr->dlen1[0] << 16) + (ptr->dlen1[1] << 8) + ptr->dlen1[2];
-          n /= sizeof(catalogentry);
-          while(n--)
-          {
-            read(fd, &entry, sizeof(entry));
-            printf("catalog: %s\n", entry.name);
-          }
+					catalogentry entry;
+					catalogheader *ptr = (catalogheader *)&header;
+					printf("catalog length: %02.2x%02.2x%02.2x\n",ptr->dlen1[0],ptr->dlen1[1],ptr->dlen1[2] );
+					printf("catalog length: %02.2x%02.2x%02.2x\n",ptr->dlen2[0],ptr->dlen2[1],ptr->dlen2[2] );
+					
+					/* rewind to shorter catalogheader */
+					lseek(fd, -sizeof(header)+sizeof(catalogheader), SEEK_CUR);
+					n = (ptr->dlen1[0] << 16) + (ptr->dlen1[1] << 8) + ptr->dlen1[2];
+					n /= sizeof(catalogentry);
+					while(n--)
+					{
+						read(fd, &entry, sizeof(entry));
+						printf("catalog: %s\n", entry.name);
+					}
 #endif
-        }
-        else
-        {
-          fprintf(stderr, "0x%02x: unknown header type\n",header.magic[0]);
-        }
+				}
+				else
+				{
+					fprintf(stderr, "%s: 0x%02x: unknown header type\n",filename, header.magic[0]);
+				}
 
-        break;
-      }
+				break;
+			}
 
-      n = sizeof(PH) + ntohl(header.textsize) + ntohl(header.datasize) + ntohl(header.relocsize) + ntohl(header.symbolsize);
-      n += ntohs(header.commentsize) + ntohs(header.namesize) + ntohs(header.rcssize);
-      inputs[inputcount].content = (char *)malloc(n);
-      if (inputs[inputcount].content == NULL)
-      {
-        fprintf(stderr, "addinputmodules: malloc(%d) fail\n", n);
-        exit(-2);
-      }
-      memcpy(inputs[inputcount].content, &header, sizeof(header));
-      read(fd, inputs[inputcount].content + sizeof(PH), n - sizeof(PH));
+			n = sizeof(PH) + ntohl(header.textsize) + ntohl(header.datasize) + ntohl(header.relocsize) + ntohl(header.symbolsize);
+			n += ntohs(header.commentsize) + ntohs(header.namesize) + ntohs(header.rcssize);
+			inputs[inputcount].content = (char *)malloc(n);
+			if (inputs[inputcount].content == NULL)
+			{
+				fprintf(stderr, "addinputmodules: malloc(%d) fail\n", n);
+				exit(-2);
+			}
+			memcpy(inputs[inputcount].content, &header, sizeof(header));
+			read(fd, inputs[inputcount].content + sizeof(PH), n - sizeof(PH));
 
-      /* worth only loading symbols and relocs? */
-      inputs[inputcount].relocs = inputs[inputcount].content + sizeof(PH) + ntohl(header.textsize) + ntohl(header.datasize);
-      inputs[inputcount].symbols = inputs[inputcount].relocs + ntohl(header.relocsize);
+			/* worth only loading symbols and relocs? */
+			inputs[inputcount].relocs = inputs[inputcount].content + sizeof(PH) + ntohl(header.textsize) + ntohl(header.datasize);
+			inputs[inputcount].symbols = inputs[inputcount].relocs + ntohl(header.relocsize);
 
-      /* track usage stats */
-      inputs[inputcount].used = 0;
-      
-      /* do we have a name for this unit? */
-      unitname = basename(filename);
-      namelen = strlen(unitname);
-      if (ntohs(header.namesize))
-      {
-        namelen = ntohs(header.namesize);
-        unitname = inputs[inputcount].content + n - namelen;
-      }
-      if (*unitname == '\0')
-      {
-        unitname++;
-        namelen--;
-      }
-      memset(inputs[inputcount].srcfile, 0, sizeof(inputs[inputcount].srcfile));
-      memcpy(inputs[inputcount].srcfile, unitname, namelen);
-      if (verbose==2) fprintf(stderr, "added text:%8.8x data:%8.8lx %s\n", ntohl(header.textsize), ntohl(header.datasize), inputs[inputcount].srcfile);
-      inputcount++;
-      if (inputcount >= MAXINPUTS)
-      {
-        fprintf(stderr, "too many inputs\n");
-        exit(2);
-      }
-    }
-    close(fd);
-  }
+			/* track usage stats */
+			inputs[inputcount].used = 0;
+			
+			/* do we have a name for this unit? */
+			unitname = basename(filename);
+			namelen = strlen(unitname);
+			if (ntohs(header.namesize))
+			{
+				namelen = ntohs(header.namesize);
+				unitname = inputs[inputcount].content + n - namelen;
+			}
+			if (*unitname == '\0')
+			{
+				unitname++;
+				namelen--;
+			}
+			memset(inputs[inputcount].srcfile, 0, sizeof(inputs[inputcount].srcfile));
+			memcpy(inputs[inputcount].srcfile, unitname, namelen);
+			if (verbose==2) fprintf(stderr, "added text:%8.8x data:%8.8lx %s\n", ntohl(header.textsize), ntohl(header.datasize), inputs[inputcount].srcfile);
+			inputcount++;
+			if (inputcount >= MAXINPUTS)
+			{
+				fprintf(stderr, "too many inputs\n");
+				exit(2);
+			}
+		}
+		close(fd);
+	}
 
-  return fd;
+	return fd;
 }
 
 int findworkingset()
@@ -753,7 +757,8 @@ int out_fd, textstart, datastart, bssstart;
         name = sdata+sizeof(sym);
         
         /* filter to just what we're looking for */
-        if (ntohs(sym.segment) == j)
+        if (SEGBSS== j)
+ //       if (ntohs(sym.segment) == j)
         {
           if (justcat == 0)
           {
@@ -820,23 +825,24 @@ set missing;
 
 	/* cmd line args */
 	inputcount = 0;
-  addinputmodules(CRTFILE);
 	out_fd = -1;
+	strcpy(outputname, "output");
 	for(i=1; i<argc; i++)
 	{
 		if (argv[i][0] == '-' || argv[i][0] == '+')
 		{
 			if (argv[i][1] == '?')
 			{
+        printf("aload +map [+reloc] [+strip] [+verbose] +o=<filename> +l<libname>\n");
 				printf("Concatenates relocatable object files (.r) into a single file\n");
 				printf("Symbols and relocation records are rebased.\n");
-				printf("In addition, for a full link, rcat also performs:\n");
+				printf("In addition, for a full link, aload also performs:\n");
 				printf("Dependencies are followed from symbol 'Start' to determine\nwhat objects are needed.\n");
 				printf("External symbols are resolved to absolute addresses\n");
 				exit(0);
 			}
 			else
-			if (argv[i][1] == 'c')
+			if (argv[i][1] == 'r')
 				justcat = 1;
 			else
 			if (argv[i][1] == 'm')
@@ -852,27 +858,80 @@ set missing;
 					verbose = 2;
 			}
 			else
-			if (argv[i][1] == 'o')
+			if (argv[i][1] == 'o' && argv[i][2] == '=')
 			{
-				i++;
-				out_fd = creat(argv[i], S_IREAD | S_IWRITE);
-				if (out_fd < 0)
+				strncpy(outputname, basename(argv[i]+3), sizeof(outputname));
+			}
+			else
+			if (argv[i][1] == 'T' && argv[i][2] == '=')
+			{
+          /* TEXT base */
+      }
+			else
+			if (argv[i][1] == 'D' && argv[i][2] == '=')
+			{
+          /* DATA base */
+      }
+			else
+			if (argv[i][1] == 'l' && argv[i][2] == '=')
+			{
+				/* need more than zero modules */
+				if (inputcount > 0)
 				{
-					fprintf(stderr, "%s: output file failed: %s\n", argv[i], strerror(errno));
-					return 0;
+					char libpath[128];
+					
+					sprintf(libpath, "./%s", argv[i]+3);
+					if (addinputmodules(argv[i]+3) < 0)
+					{
+						sprintf(libpath, "lib/%s", argv[i]+3);
+						if (addinputmodules(libpath) < 0)
+						{
+							sprintf(libpath, "%s/%s", LIBPATH, argv[i]+3);
+							if (addinputmodules(libpath) < 0)
+							{
+						
+							}
+						}
+					}
 				}
-				/* need to explicitly set execute bits */
-				chmod(argv[i], S_IREAD | S_IWRITE | S_IEXEC | S_IOREAD | S_IOEXEC );
-				strncpy(outputname, basename(argv[i]), sizeof(outputname));
 			}
 		}
 		else
-    if (addinputmodules(argv[i]) < 0)
     {
-      fprintf(stderr, "%s: not found\n", argv[i]);
+      /* linking needs Start stub */
+      if (justcat == 0)
+      {
+        if (inputcount == 0)
+          addinputmodules(CRTFILE);
+      }
+      
+      if (addinputmodules(argv[i]) < 0)
+      {
+        fprintf(stderr, "%s: not found\n", argv[i]);
+      }
     }
 	}
 	if (verbose) fprintf(stderr, "processing %d compile units.\n", inputcount);
+
+	if (outputname[0])
+	{
+			out_fd = creat(outputname, S_IREAD | S_IWRITE);
+			if (out_fd < 0)
+			{
+				fprintf(stderr, "%s: output file failed: %s\n", outputname, strerror(errno));
+				return 0;
+			}
+			/* need to explicitly set execute bits */
+			chmod(outputname, S_IREAD | S_IWRITE | S_IEXEC | S_IOREAD | S_IOEXEC );
+	}
+
+#ifndef LINKING
+	if (justcat == 0)
+	{
+		printf("linking unsupported\n");
+		exit(-6);
+	}
+#endif
 
 	/* one off initialization */
 	missing.lastentry = 0;
@@ -1031,6 +1090,11 @@ set missing;
 		{
       /* need to map missing.members[i] to original string! */
 		}
+		
+		/* invalidate output */
+		ftruncate(out_fd, 0);
+		close(out_fd);
+		exit(-4);
   }
 
 	/* RCS section */
@@ -1070,6 +1134,7 @@ set missing;
 	if (verbose)
 	{
 		fprintf(stderr, "-----------------\n");
+		fprintf(stderr, "Created file '%s'\n",outputname);
 		fprintf(stderr, "textstart = %8.8x\n", ntohl(ph.textstart));
 		fprintf(stderr, "textsize  = %8.8x\n", ntohl(ph.textsize));
 		fprintf(stderr, "datastart = %8.8x\n", ntohl(ph.datastart));
