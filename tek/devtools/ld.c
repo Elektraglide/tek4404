@@ -536,45 +536,48 @@ char *filename;
 int findworkingset()
 {
   externalsymbol *rootsymbol;
-  int i,j;
+  int i,j,culled;
   
-		rootsymbol = symbolfind(ENTRYPOINT,ENTRYPOINTLEN);
-		if (rootsymbol)
-		{
-			set depends;
-			
-			depends.lastentry = 0;
-			gatherdependence(&depends, rootsymbol->srcunit, 0);
-			for(i=0; i<depends.lastentry; i++)
-			{
-				inputs[depends.members[i]].used++;
-			}
-		}
-		else
-		{
-			fprintf(stderr, "can't find '%s' entrypoint\n",ENTRYPOINT);
-			return -1;
-		}
-    if (verbose==2) fprintf(stderr, "found %d compile units\n", inputcount);
+	rootsymbol = symbolfind(ENTRYPOINT,ENTRYPOINTLEN);
+	if (rootsymbol)
+	{
+		set depends;
 		
-		/* now we can cull unreferenced compileunits */
-		for(i=0; i<inputcount; i++)
+		depends.lastentry = 0;
+		gatherdependence(&depends, rootsymbol->srcunit, 0);
+		for(i=0; i<depends.lastentry; i++)
 		{
-			/* is it never referenced? */
-			if (inputs[i].used == 0)
-			{
-				if (verbose==2) fprintf(stderr, "%s: unreferenced\n",inputs[i].srcfile);
-        free(inputs[i].content);
-				inputcount--;
-				for(j=i; j<inputcount; j++)
-				{
-					inputs[j] = inputs[j+1];
-				}
-				i--;
-			}
+			inputs[depends.members[i]].used++;
 		}
-  
-    return 0;
+	}
+	else
+	{
+		fprintf(stderr, "can't find '%s' entrypoint\n",ENTRYPOINT);
+		return -1;
+	}
+	if (verbose==2) fprintf(stderr, "found %d compile units\n", inputcount);
+	
+	/* now we can cull unreferenced compileunits */
+	culled = 0;
+	for(i=0; i<inputcount; i++)
+	{
+		/* is it never referenced? */
+		if (inputs[i].used == 0)
+		{
+			culled++;
+			if (verbose==2) fprintf(stderr, "%s: unreferenced\n",inputs[i].srcfile);
+			free(inputs[i].content);
+			inputcount--;
+			for(j=i; j<inputcount; j++)
+			{
+				inputs[j] = inputs[j+1];
+			}
+			i--;
+		}
+	}
+
+	if (verbose) fprintf(stderr,"culled %d compile units (%d remain)\n", culled, inputcount);
+	return 0;
 }
 
 void round_and_concat_sections(ph, out_fd)
@@ -983,7 +986,7 @@ set missing;
 	/* one off initialization */
 	missing.lastentry = 0;
 	buckets[0].symbols = NULL;
-
+	
 #ifdef LINKING
 	/* gather all symbols so we can see what is actually referenced */
 	symbolclear();
@@ -1130,7 +1133,7 @@ set missing;
 	if (stripsymbols == 0)
     n = export_symbols(&ph, out_fd, textstart, datastart, bssstart);
 	
-	if (verbose) fprintf(stderr, "%d symbols\n", n);
+	if (verbose) fprintf(stderr, "exported %d symbols\n", n);
 
   /* inform incomplete link */
 	if (missing.lastentry > 0)
