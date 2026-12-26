@@ -70,7 +70,6 @@ int justcat = 0;
 
 /* should be the date the concat was created... */
 char rcs[64];
-
 int rcslog()
 {
   time_t timestamp;
@@ -78,13 +77,30 @@ int rcslog()
 
     timestamp = time(NULL);
     ts = localtime(&timestamp);
-    sprintf(rcs, "rcat %2.2d-%2.2d-%4.4d %2.2d:%2.2d\n",
+    sprintf(rcs, "ld %2.2d-%2.2d-%4.4d %2.2d:%2.2d\n",
         ts->tm_mday, ts->tm_mon+1, ts->tm_year+1900,
         ts->tm_hour, ts->tm_min);
 
   return strlen(rcs);
 }
 
+char cmdline[4096];
+int comment(argc, argv)
+int argc;
+char **argv;
+{
+int i;
+
+	cmdline[0] = '\0';
+	for(i=1; i<argc; i++)
+	{
+		strcat(cmdline, argv[i]);
+		strcat(cmdline, " ");
+	}
+	strcat(cmdline, "\015");
+
+	return strlen(cmdline);
+}
 
 void datacpy(dst, src, len)
 int dst;
@@ -117,7 +133,6 @@ typedef struct
 #define MAXINPUTS 512
 compileunit inputs[MAXINPUTS];
 int inputcount;
-
 
 typedef struct
 {
@@ -281,8 +296,8 @@ int len;
 /* simple set of integers representing compileunit index */
 typedef struct
 {
-	int members[MAXINPUTS];
-	int lastentry;
+	short members[MAXINPUTS];
+	short lastentry;
 } set;
 
 int ismember(results,unit)
@@ -762,8 +777,11 @@ int out_fd, textstart, datastart, bssstart;
         name = sdata+sizeof(sym);
         
         /* filter to just what we're looking for */
+#ifdef SORT_BY_SEGMENT
+        if (ntohs(sym.segment) == j)
+#else
         if (SEGBSS== j)
- //       if (ntohs(sym.segment) == j)
+#endif
         {
           if (justcat == 0)
           {
@@ -829,6 +847,7 @@ externalsymbol *rootsymbol;
 set missing;
 
 	/* cmd line args */
+	cmdline[0] = '\0';
 	inputcount = 0;
 	out_fd = -1;
 	strcpy(outputname, "output");
@@ -917,6 +936,8 @@ set missing;
     }
 	}
 	if (verbose) fprintf(stderr, "processing %d compile units.\n", inputcount);
+	if (inputcount == 0)
+		exit(0);
 
 	if (outputname[0])
 	{
@@ -996,6 +1017,8 @@ set missing;
 	{
 		ph.flags = htons(0x8040); /* valid xfer + xfer TEXT */
 		ph.xferaddress = htonl(0x00000000);
+		/* keep invoking commandline */
+		ph.commentsize = htons(comment(argc, argv));
 	}
 	write(out_fd, &ph, sizeof(ph));
 
@@ -1103,11 +1126,14 @@ set missing;
 		exit(-4);
   }
 
+	/* comment section */
+	write(out_fd, cmdline, ntohs(ph.commentsize));
+	
 	/* RCS section */
-	write(out_fd, rcs, strlen(rcs));
+	write(out_fd, rcs, ntohs(ph.rcssize));
 	
 	/* name section */
-	write(out_fd, basename(outputname), strlen(basename(outputname)));
+	write(out_fd, basename(outputname), ntohs(ph.namesize));
 	
 	/* update header with final values */
 	lseek(out_fd, 0, SEEK_SET);
