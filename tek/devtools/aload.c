@@ -125,7 +125,7 @@ typedef struct
 	char *relocs;
 	char *symbols;
 	int textoff,dataoff,bssoff;
-
+	int rounded_textsize,rounded_datasize,rounded_bsssize;
 	int used;
 
 } compileunit;
@@ -577,7 +577,7 @@ int findworkingset()
     return 0;
 }
 
-void concat_rounded_sections(ph, out_fd)
+void round_and_concat_sections(ph, out_fd)
 PH *ph;
 int out_fd;
 {
@@ -588,12 +588,19 @@ int out_fd;
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
-		int rounding = ((ntohl(header->textsize) + 3) & -4) - ntohl(header->textsize);
-		
-		lseek(out_fd, ntohl(header->textsize) + rounding, SEEK_CUR);
+		int rounding;
+
+		/* this text section offset in new file text section */
 		inputs[i].textoff = ntohl(ph->textsize);
+		
+		rounding = ((ntohl(header->textsize) + 3) & -4) - ntohl(header->textsize);
+		inputs[i].rounded_textsize = ntohl(header->textsize) + rounding;
+
+		/* advance to make space for section */
+		lseek(out_fd, inputs[i].rounded_textsize, SEEK_CUR);
 	
-		ph->textsize = htonl(ntohl(ph->textsize) + ntohl(header->textsize) + rounding);
+		/* update total text segment size */
+		ph->textsize = htonl(ntohl(ph->textsize) + inputs[i].rounded_textsize);
 	}
 	
 	/* concat data sections (and bss) */
@@ -607,21 +614,35 @@ int out_fd;
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
-		int rounding = ((ntohl(header->datasize) + 3) & -4) - ntohl(header->datasize);
-		lseek(out_fd, ntohl(header->datasize) + rounding, SEEK_CUR);
+		int rounding;
 
+		/* this data section offset in new file data section */
 		inputs[i].dataoff = ntohl(ph->datasize);
 	
-		ph->datasize = htonl(ntohl(ph->datasize) + ntohl(header->datasize) + rounding);
+		rounding = ((ntohl(header->datasize) + 3) & -4) - ntohl(header->datasize);
+		inputs[i].rounded_datasize = ntohl(header->datasize) + rounding;
+		
+		/* advance to make space for section */
+		lseek(out_fd, inputs[i].rounded_datasize, SEEK_CUR);
+
+		/* update total data segment size */
+		ph->datasize = htonl(ntohl(ph->datasize) + inputs[i].rounded_datasize);
 	}
 
 	/* concat bss sections */
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
+		int rounding;
+
+		/* this bss section offset in new file bss section */
 		inputs[i].bssoff = ntohl(ph->bsssize);
 	
-		ph->bsssize = htonl(ntohl(ph->bsssize) + ntohl(header->bsssize));
+		rounding = ((ntohl(header->bsssize) + 3) & -4) - ntohl(header->bsssize);
+		inputs[i].rounded_bsssize = ntohl(header->bsssize) + rounding;
+		
+		/* update total data segment size */
+		ph->bsssize = htonl(ntohl(ph->bsssize) + inputs[i].rounded_bsssize);
 	}
 }
 
@@ -1023,7 +1044,7 @@ set missing;
 	write(out_fd, &ph, sizeof(ph));
 
 	/* place sections */
-  concat_rounded_sections(&ph, out_fd);
+  round_and_concat_sections(&ph, out_fd);
 
 #ifdef LINKING
 	/* if this is a full link, we want addresses, not relative offsets */
@@ -1143,14 +1164,14 @@ set missing;
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
-		write(out_fd, inputs[i].content + sizeof(PH), ntohl(header->textsize));
+		write(out_fd, inputs[i].content + sizeof(PH), inputs[i].rounded_textsize);
 	}
 
 	/* write edited data (accounting for rounding) */
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
-		write(out_fd, inputs[i].content + sizeof(PH) + ntohl(header->textsize), ntohl(header->datasize));
+		write(out_fd, inputs[i].content + sizeof(PH) + ntohl(header->textsize), inputs[i].rounded_datasize);
 	}
 
 	close(out_fd);
