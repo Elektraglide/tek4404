@@ -296,10 +296,11 @@ int len;
 /* simple set of integers representing compileunit index */
 typedef struct
 {
-	short members[MAXINPUTS];
-	short lastentry;
+	unsigned short members[MAXINPUTS];
+	unsigned short lastentry;
 } set;
 
+typedef set missingset;
 int ismember(results,unit)
 set *results;
 int unit;
@@ -330,7 +331,7 @@ int unit;
 
 /* all missing symbols */
 int addmissing(missing, name, len)
-set *missing;
+missingset *missing;
 char *name;
 int len;
 {
@@ -650,7 +651,7 @@ int out_fd;
 }
 
 int rebase_and_resolve(missing, ph, out_fd, textstart, datastart, bssstart)
-set *missing;
+missingset *missing;
 PH *ph;
 int out_fd, textstart, datastart, bssstart;
 {
@@ -868,7 +869,7 @@ int showmap = 0;
 PH ph;
 off_t crp;
 externalsymbol *rootsymbol;
-set missing;
+missingset missing;
 
 	/* cmd line args */
 	cmdline[0] = '\0';
