@@ -301,17 +301,25 @@ typedef struct
 } set;
 
 typedef set missingset;
+
+#define USE_BITFIELD
+
 int ismember(results,unit)
 set *results;
 int unit;
 {
 	int i;
+	
+#ifdef USE_BITFIELD
+	return results->members[unit >> 4] & (unsigned short)(1 << (unit & 15));
+#else
 	for(i=0; i<results->lastentry; i++)
 	{
 		if (results->members[i] == unit)
 			return 1;
 	}
   return 0;
+#endif
 }
 
 int addmember(results,unit)
@@ -319,6 +327,16 @@ set *results;
 int unit;
 {
 	int i;
+
+#ifdef USE_BITFIELD
+	if (results->members[unit >> 4] & (unsigned short)(1 << (unit & 15)))
+		return 0;
+		
+	results->members[unit >> 4] |= (unsigned short)(1 << (unit & 15));
+	results->lastentry++;
+	return 1;
+#else
+
 	for(i=0; i<results->lastentry; i++)
 	{
 		if (results->members[i] == unit)
@@ -327,6 +345,7 @@ int unit;
 	results->members[results->lastentry] = unit;
 	results->lastentry++;
 	return 1;
+#endif
 }
 
 /* all missing symbols */
@@ -538,18 +557,36 @@ int findworkingset()
 {
   externalsymbol *rootsymbol;
   int i,j,culled;
+  unsigned short mask;
   
 	rootsymbol = symbolfind(ENTRYPOINT,ENTRYPOINTLEN);
 	if (rootsymbol)
 	{
 		set depends;
 		
-		depends.lastentry = 0;
+		memset(&depends, 0, sizeof(depends));
 		gatherdependence(&depends, rootsymbol->srcunit, 0);
+
+#ifdef USE_BITFIELD
+		for(i=0; i<MAXINPUTS/16; i++)
+		{
+			if (depends.members[i])
+			{
+				mask = 1;
+				for (j=0; j<16; j++)
+				{
+					if (depends.members[i] & mask)
+						inputs[(i<<4) + j].used++;
+					mask <<= 1;
+				}
+			}
+		}
+#else
 		for(i=0; i<depends.lastentry; i++)
 		{
 			inputs[depends.members[i]].used++;
 		}
+#endif
 	}
 	else
 	{
