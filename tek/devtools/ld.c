@@ -67,6 +67,15 @@ typedef struct {
 int verbose = 0;
 int stripsymbols = 0;
 int justcat = 0;
+time_t totaltime,starttime;
+
+void timing(fmt)
+char *fmt;
+{
+	fprintf(stderr,"\033[32mTIMING: ");
+	fprintf(stderr, fmt, time(NULL) - starttime);
+	fprintf(stderr,"\033[0m");
+}
 
 /* should be the date the concat was created... */
 char rcs[64];
@@ -1025,8 +1034,9 @@ missingset missing;
 	/* one off initialization */
 	missing.lastentry = 0;
 	buckets[0].symbols = NULL;
-	
+	totaltime =
 #ifdef LINKING
+	starttime = time(NULL);
 	/* gather all symbols so we can see what is actually referenced */
 	symbolclear();
 	for(i=0; i<inputcount; i++)
@@ -1053,6 +1063,7 @@ missingset missing;
       sdata += ntohs(sym.len);
     }
 	}
+	timing("gather symbols: %d\n");
 
 	/* adding predefined loader symbols */
 	symboladd(0, "$$syscall", 9, SEGABS, 0);
@@ -1063,8 +1074,13 @@ missingset missing;
 	
 	if (justcat == 0)
 	{
+		starttime = time(NULL);
+
     /* if we are performing full link, then walk dependencies to determine working set */
     findworkingset();
+    
+    timing("workset: %d\n");
+    
 	}
 	if (verbose) fprintf(stderr, "linking %d compile units\n", inputcount);
 #endif
@@ -1086,7 +1102,9 @@ missingset missing;
 	write(out_fd, &ph, sizeof(ph));
 
 	/* place sections */
+	starttime = time(NULL);
   round_and_concat_sections(&ph, out_fd);
+	timing("concat: %d\n");
 
 #ifdef LINKING
 	/* if this is a full link, we want addresses, not relative offsets */
@@ -1104,6 +1122,7 @@ missingset missing;
 	}
 
 	/* gather all symbols with final offsets */
+	starttime = time(NULL);
 	symbolclear();
 	for(i=0; i<inputcount; i++)
 	{
@@ -1140,6 +1159,7 @@ missingset missing;
 		  sdata += ntohs(sym.len);
 		}
 	}
+	timing("finalize: %d\n");
 
 	/* adding predefined loader symbols */
   /* this is an ABS symbol for trap#15 instruction used for kernel calls */
@@ -1164,13 +1184,17 @@ missingset missing;
 #endif
 
 	/* rebase reloc records and resolve external symbols */
+	starttime = time(NULL);
   n = rebase_and_resolve(&missing, &ph, out_fd, textstart, datastart, bssstart);
 	if (verbose) fprintf(stderr, "%d relocation records\n", n);
+	timing("rebase & resolve: %d\n");
 
 	/* export symbols if requested */
+	starttime = time(NULL);
 	n = 0;
 	if (stripsymbols == 0)
     n = export_symbols(&ph, out_fd, textstart, datastart, bssstart);
+	timing("export symbols: %d\n");
 	
 	if (verbose) fprintf(stderr, "exported %d symbols\n", n);
 
@@ -1217,7 +1241,10 @@ missingset missing;
 	}
 
 	close(out_fd);
-
+	
+	starttime = totaltime;
+	timing("total time %d\n");
+	
 	if (verbose)
 	{
 		fprintf(stderr, "-----------------\n");
