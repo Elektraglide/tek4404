@@ -82,6 +82,7 @@ clang: cc -std=c89 -Wno-extra-tokens -DB42 -Itek_include -o telnetd telnetd.c
 #define DEBUGCONSOLExx
 /***********************************/
 
+#define CTRL(C) (C - 'A' + 1)
 
 /* States */
 
@@ -659,37 +660,55 @@ fprintf(console, "**Read din\015\012");
           /* send any socket input to slave (fdmaster) */
           if (ts.bi.start != ts.bi.end)
           {
-#ifdef DEBUGCONSOLE_
-fprintf(console, "**Write master %d bytes\015\012", ts.bi.end - ts.bi.start);
-#endif
-              n = (int)write(fdmaster, ts.bi.start, ts.bi.end - ts.bi.start);
-              if (n < 0)
-              {
-                fprintf(console, "fdmaster write() error: %s\015\012",strerror(errno));
-                if (errno != EINTR && errno != EWOULDBLOCK)
-                {
-                  break;
-                }
-                continue;
-              }
+            /* Uniflex pty does not handle Ctrl-D! */
+            if (ts.bi.start[0] == CTRL('D'))
+            {
+                /* should skip iff RAW mode.. */
 
-             /* Uniflex pty does not handle Ctrl-D! */
-             if (ts.bi.start[0] == 0x04)
-             {
-                 /* should skip iff RAW mode.. */
-
-                 /* we would like to kill any buffered output */
-                 control_pty(fdmaster, PTY_FLUSH_WRITE, 0);
-                 write(dout, "SIGHUP\015", 8);
+                /* we would like to kill any buffered output */
+                control_pty(fdmaster, PTY_FLUSH_WRITE, 0);
+                write(dout, "SIGHUP\015", 8);
 #ifdef DEBUG
-                 fprintf(console, "sent SIGHUP to pid(%d)\015\012", session_cmd_pid);
+                fprintf(console, "sent SIGHUP to pid(%d)\015\012", session_cmd_pid);
 #endif
-                 kill(session_cmd_pid, SIGHUP);
+                kill(session_cmd_pid, SIGHUP);
+                break;
+            }
+            else
+            if (ts.bi.start[0] == CTRL('S'))
+            {
+                /* should skip iff RAW mode.. */
 
-                 break;
-             }
+                /* we would like to kill any buffered output */
+                control_pty(fdmaster, PTY_STOP_OUTPUT, 0);
+            }
+            else
+            if (ts.bi.start[0] == CTRL('Q'))
+            {
+                /* should skip iff RAW mode.. */
 
-             ts.bi.start += n;
+                /* we would like to kill any buffered output */
+                control_pty(fdmaster, PTY_START_OUTPUT, 0);
+            }
+            
+
+            {
+#ifdef DEBUGCONSOLE_
+                fprintf(console, "**Write master %d bytes\015\012", ts.bi.end - ts.bi.start);
+#endif
+                n = (int)write(fdmaster, ts.bi.start, ts.bi.end - ts.bi.start);
+                if (n < 0)
+                {
+                    fprintf(console, "fdmaster write() error: %s\015\012", strerror(errno));
+                    if (errno != EINTR && errno != EWOULDBLOCK)
+                    {
+                        break;
+                    }
+                    continue;
+                }
+
+                ts.bi.start += n;
+            }
           }
         }
 
@@ -769,6 +788,9 @@ fprintf(console, "**Write master %d bytes\015\012", ts.bi.end - ts.bi.start);
           /* send all pending output */
           while (ts.bo.start != ts.bo.end)
           {
+#ifdef DEBUG
+              fprintf(console, "** TRY write dout %d bytes \015\012", ts.bo.end - ts.bo.start);
+#endif
             n = (int)write(dout, ts.bo.start, ts.bo.end - ts.bo.start);
             if (n > 0 && n < ts.bo.end - ts.bo.start)
             {
