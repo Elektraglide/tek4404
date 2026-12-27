@@ -940,6 +940,55 @@ int out_fd, textstart, datastart, bssstart;
   return n;
 }
 
+void finalize_offsets(out_fd, textstart, datastart, bssstart)
+int out_fd;
+int textstart,datastart,bssstart;
+{
+	int i;
+	
+	symbolclear();
+	for(i=0; i<inputcount; i++)
+	{
+		char *sdata,*endsd;
+		PH *header = (PH *)inputs[i].content;
+
+		/* has it been culled? */
+		if (!header)
+			continue;
+			
+		sdata = inputs[i].symbols;
+		endsd = sdata + ntohl(header->symbolsize);
+		while(sdata < endsd)
+		{
+			symbolheader sym;
+			int finaloffset;
+			
+			/* aligned for m68k */
+			memcpy(&sym, sdata, sizeof(sym));
+
+			/* NB finaloffset relative to section starts */
+			finaloffset = 0;
+			switch(ntohs(sym.segment))
+			{
+				case SEGTEXT:
+					finaloffset = textstart + (ntohl(sym.offset) + inputs[i].textoff);
+					break;
+				case SEGDATA:
+					finaloffset = datastart + (ntohl(sym.offset) + inputs[i].dataoff);
+					break;
+				case SEGBSS:
+					finaloffset = bssstart + (ntohl(sym.offset) + inputs[i].bssoff);
+					break;
+			}
+			
+			symboladd(i, (char *)(sdata+sizeof(sym)), ntohs(sym.len), ntohs(sym.segment), finaloffset);
+   
+		  sdata += sizeof(symbolheader);
+		  sdata += ntohs(sym.len);
+		}
+	}
+}
+
 int main(argc, argv)
 int argc;
 char **argv;
@@ -1186,47 +1235,7 @@ missingset missing;
 
 	/* gather all symbols with final offsets */
 	starttime = time(NULL);
-	symbolclear();
-	for(i=0; i<inputcount; i++)
-	{
-		char *sdata,*endsd;
-		PH *header = (PH *)inputs[i].content;
-
-		/* has it been culled? */
-		if (!header)
-			continue;
-			
-		sdata = inputs[i].symbols;
-		endsd = sdata + ntohl(header->symbolsize);
-		while(sdata < endsd)
-		{
-			symbolheader sym;
-			int finaloffset;
-			
-			/* aligned for m68k */
-			memcpy(&sym, sdata, sizeof(sym));
-
-			/* NB finaloffset relative to section starts */
-			finaloffset = 0;
-			switch(ntohs(sym.segment))
-			{
-				case SEGTEXT:
-					finaloffset = textstart + (ntohl(sym.offset) + inputs[i].textoff);
-					break;
-				case SEGDATA:
-					finaloffset = datastart + (ntohl(sym.offset) + inputs[i].dataoff);
-					break;
-				case SEGBSS:
-					finaloffset = bssstart + (ntohl(sym.offset) + inputs[i].bssoff);
-					break;
-			}
-			
-			symboladd(i, (char *)(sdata+sizeof(sym)), ntohs(sym.len), ntohs(sym.segment), finaloffset);
-   
-		  sdata += sizeof(symbolheader);
-		  sdata += ntohs(sym.len);
-		}
-	}
+	finalize_offsets(out_fd, textstart, datastart, bssstart);
 	timing("finalize: %d\n");
 
 	/* adding predefined loader symbols */
