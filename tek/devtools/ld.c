@@ -820,6 +820,7 @@ int out_fd, textstart, datastart, bssstart;
     len += symbolemit(out_fd, "$$syscall", 9, SEGABS, 0x00004e4f);
 
   /* 3 passes to write out in TEXT,DATA,BSS order */
+#ifdef SORT_BY_SEGMENT
   for(j=SEGTEXT; j<=SEGBSS; j++)
   {
     /* ensure we emit at the right pass */
@@ -832,10 +833,18 @@ int out_fd, textstart, datastart, bssstart;
       if (j == SEGBSS)
         len += symbolemit(out_fd, "END", 3, SEGBSS, bssstart + ntohl(ph->bsssize));
     }
-  
-    for(i=0; i<inputcount; i++)
+#else
+	{
+    if (justcat == 0)
     {
-      PH *header = (PH *)inputs[i].content;
+			len += symbolemit(out_fd, "ETEXT", 5, SEGTEXT, ntohl(ph->textstart) + ntohl(ph->textsize));
+			len += symbolemit(out_fd, "EDATA", 5, SEGDATA, ntohl(ph->datastart) + ntohl(ph->datasize));
+			len += symbolemit(out_fd, "END", 3, SEGBSS, bssstart + ntohl(ph->bsssize));
+		}
+#endif
+		for(i=0; i<inputcount; i++)
+		{
+			PH *header = (PH *)inputs[i].content;
 
       char *sdata = inputs[i].symbols;
       char *endsd = sdata + ntohl(header->symbolsize);
@@ -851,8 +860,6 @@ int out_fd, textstart, datastart, bssstart;
         /* filter to just what we're looking for */
 #ifdef SORT_BY_SEGMENT
         if (ntohs(sym.segment) == j)
-#else
-        if (SEGBSS== j)
 #endif
         {
           if (justcat == 0)
