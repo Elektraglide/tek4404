@@ -611,16 +611,11 @@ int findworkingset()
 		/* is it never referenced? */
 		if (inputs[i].used == 0)
 		{
-			culled++;
-			if (verbose==2) fprintf(stderr, "%s: unreferenced\n",inputs[i].srcfile);
 			free(inputs[i].content);
-			inputcount--;
-			/* FIXME: can we change order? */
-			for(j=i; j<inputcount; j++)
-			{
-				inputs[j] = inputs[j+1];
-			}
-			i--;
+			inputs[i].content = NULL;
+			
+			if (verbose == 2) fprintf(stderr, "%s: unreferenced\n",inputs[i].srcfile);
+			culled++;
 		}
 	}
 
@@ -641,6 +636,10 @@ int out_fd;
 		PH *header = (PH *)inputs[i].content;
 		int rounding;
 
+		/* has it been culled? */
+		if (!header)
+			continue;
+			
 		/* this text section offset in new file text section */
 		inputs[i].textoff = ntohl(ph->textsize);
 		
@@ -667,6 +666,10 @@ int out_fd;
 		PH *header = (PH *)inputs[i].content;
 		int rounding;
 
+		/* has it been culled? */
+		if (!header)
+			continue;
+			
 		/* this data section offset in new file data section */
 		inputs[i].dataoff = ntohl(ph->datasize);
 	
@@ -686,6 +689,10 @@ int out_fd;
 		PH *header = (PH *)inputs[i].content;
 		int rounding;
 
+		/* has it been culled? */
+		if (!header)
+			continue;
+			
 		/* this bss section offset in new file bss section */
 		inputs[i].bssoff = ntohl(ph->bsssize);
 	
@@ -707,11 +714,16 @@ int out_fd, textstart, datastart, bssstart;
   
 	for(i=0; i<inputcount; i++, input++)
 	{
+		char *rd,*endrd;
 		PH *header = (PH *)input->content;
 
+		/* has it been culled? */
+		if (!header)
+			continue;
+			
 		/* update every reloc record */
-		char *rd = input->relocs;
-		char *endrd = rd + ntohl(header->relocsize);
+		rd = input->relocs;
+		endrd = rd + ntohl(header->relocsize);
 		while(rd < endrd)
 		{
 			relocheader rr;
@@ -845,10 +857,15 @@ int out_fd, textstart, datastart, bssstart;
 #endif
 		for(i=0; i<inputcount; i++)
 		{
+			char *sdata,*endsd;
 			PH *header = (PH *)inputs[i].content;
 
-      char *sdata = inputs[i].symbols;
-      char *endsd = sdata + ntohl(header->symbolsize);
+			/* has it been culled? */
+			if (!header)
+				continue;
+				
+      sdata = inputs[i].symbols;
+      endsd = sdata + ntohl(header->symbolsize);
       while(sdata < endsd)
       {
         symbolheader sym;
@@ -1049,10 +1066,15 @@ missingset missing;
 	symbolclear();
 	for(i=0; i<inputcount; i++)
 	{
+		char *sdata,*endsd;
 		PH *header = (PH *)inputs[i].content;
     
-    char *sdata = inputs[i].symbols;
-    char *endsd = sdata + ntohl(header->symbolsize);
+		/* has it been culled? */
+		if (!header)
+			continue;
+			
+    sdata = inputs[i].symbols;
+    endsd = sdata + ntohl(header->symbolsize);
     while(sdata < endsd)
     {
       symbolheader sym;
@@ -1134,10 +1156,15 @@ missingset missing;
 	symbolclear();
 	for(i=0; i<inputcount; i++)
 	{
+		char *sdata,*endsd;
 		PH *header = (PH *)inputs[i].content;
 
-		char *sdata = inputs[i].symbols;
-		char *endsd = sdata + ntohl(header->symbolsize);
+		/* has it been culled? */
+		if (!header)
+			continue;
+			
+		sdata = inputs[i].symbols;
+		endsd = sdata + ntohl(header->symbolsize);
 		while(sdata < endsd)
 		{
 			symbolheader sym;
@@ -1238,6 +1265,8 @@ missingset missing;
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
+		if (!header)
+			continue;
 		write(out_fd, inputs[i].content + sizeof(PH), inputs[i].rounded_textsize);
 	}
 
@@ -1245,6 +1274,8 @@ missingset missing;
 	for(i=0; i<inputcount; i++)
 	{
 		PH *header = (PH *)inputs[i].content;
+		if (!header)
+			continue;
 		write(out_fd, inputs[i].content + sizeof(PH) + ntohl(header->textsize), inputs[i].rounded_datasize);
 	}
 
