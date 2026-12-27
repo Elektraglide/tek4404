@@ -693,13 +693,14 @@ PH *ph;
 int out_fd, textstart, datastart, bssstart;
 {
 	int i,n = 0;
+  register compileunit *input = inputs;
   
-	for(i=0; i<inputcount; i++)
+	for(i=0; i<inputcount; i++, input++)
 	{
-		PH *header = (PH *)inputs[i].content;
+		PH *header = (PH *)input->content;
 
 		/* update every reloc record */
-		char *rd = inputs[i].relocs;
+		char *rd = input->relocs;
 		char *endrd = rd + ntohl(header->relocsize);
 		while(rd < endrd)
 		{
@@ -719,13 +720,13 @@ int out_fd, textstart, datastart, bssstart;
 					addendoffset = 0;
 					break;
 				case 0x40:
-					addendoffset = textstart + inputs[i].textoff;
+					addendoffset = textstart + input->textoff;
 					break;
 				case 0x80:
-					addendoffset = datastart + inputs[i].dataoff;
+					addendoffset = datastart + input->dataoff;
 					break;
 				case 0xc0:
-					addendoffset = bssstart + inputs[i].bssoff;
+					addendoffset = bssstart + input->bssoff;
 					break;
 			}
 
@@ -739,13 +740,13 @@ int out_fd, textstart, datastart, bssstart;
 					externalsymbol *es = symbolfind((rd + sizeof(rr)), ntohs(rr.len));
 					if (es)
 					{
-						if (verbose==2) fprintf(stderr, "%20s: resolved symbol for %s with symbol in %s@%08.8x\n", (rd + sizeof(rr)), inputs[i].srcfile, inputs[es->srcunit].srcfile, es->finaloffset);
+						if (verbose==2) fprintf(stderr, "%20s: resolved symbol for %s with symbol in %s@%08.8x\n", (rd + sizeof(rr)), input->srcfile, inputs[es->srcunit].srcfile, es->finaloffset);
 						addendoffset = es->finaloffset;
 					}
 					else
 					if (addmissing(missing, (rd+sizeof(rr)), (int)ntohs(rr.len)))
 					{
-						fprintf(stderr, "%32s: missing symbol for %s\n", (rd + sizeof(rr)), inputs[i].srcfile);
+						fprintf(stderr, "%32s: missing symbol for %s\n", (rd + sizeof(rr)), input->srcfile);
 					}
 				}
 			}
@@ -757,14 +758,14 @@ int out_fd, textstart, datastart, bssstart;
 			{
 				/* TEXT */
 				case 1:
-					addend = (int *)(inputs[i].content + sizeof(PH) + ntohl(rr.offset));
-					rr.offset = htonl(ntohl(rr.offset) + inputs[i].textoff);
+					addend = (int *)(input->content + sizeof(PH) + ntohl(rr.offset));
+					rr.offset = htonl(ntohl(rr.offset) + input->textoff);
 					break;
 					
 				/* DATA */
 				case 2:
 					addend = (int *)(inputs[i].content + sizeof(PH) + ntohl(header->textsize) + ntohl(rr.offset));
-					rr.offset = htonl(ntohl(rr.offset) + inputs[i].dataoff);
+					rr.offset = htonl(ntohl(rr.offset) + input->dataoff);
 					break;
 
 				default:
@@ -790,7 +791,7 @@ int out_fd, textstart, datastart, bssstart;
 		/* keep reloc record */
 		if (justcat)
 		{
-			write(out_fd, inputs[i].relocs, ntohl(header->relocsize));
+			write(out_fd, input->relocs, ntohl(header->relocsize));
 			ph->relocsize = htonl(ntohl(ph->relocsize) + ntohl(header->relocsize));
 		}
 	}
