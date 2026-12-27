@@ -32,6 +32,12 @@
 #define off_t int
 extern char *basename();
 
+#ifndef __GNUC__
+#info ld
+#info Version 1.0
+#tstmp
+#endif
+
 #else
 #define CRTFILE "/Users/adambillyard/projects/tek4404/development/mirror2.0_net2.1/lib/Cwrapper.r"
 #define LIBPATH "/Users/adambillyard/projects/tek4404/development/mirror2.0_net2.1/lib"
@@ -939,12 +945,15 @@ int argc;
 char **argv;
 {
 char outputname[256];
+char libpath[128];
+short libargs[32];
+int libcount;
 int fd, out_fd;
 int n,j,i = 0;
 int textstart;
 int datastart;
 int bssstart;
-int showmap = 0;
+int showmap;
 PH ph;
 off_t crp;
 externalsymbol *rootsymbol;
@@ -953,8 +962,13 @@ missingset missing;
 	/* cmd line args */
 	cmdline[0] = '\0';
 	inputcount = 0;
+	libcount = 0;
 	out_fd = -1;
+
+	/* defaults */
 	strcpy(outputname, "output");
+	showmap = 0;
+
 	for(i=1; i<argc; i++)
 	{
 		if (argv[i][0] == '-' || argv[i][0] == '+')
@@ -1003,25 +1017,7 @@ missingset missing;
 			else
 			if (argv[i][1] == 'l' && argv[i][2] == '=')
 			{
-				/* need more than zero modules */
-				if (inputcount > 0)
-				{
-					char libpath[128];
-					
-					sprintf(libpath, "./%s", argv[i]+3);
-					if (addinputmodules(argv[i]+3) < 0)
-					{
-						sprintf(libpath, "lib/%s", argv[i]+3);
-						if (addinputmodules(libpath) < 0)
-						{
-							sprintf(libpath, "%s/%s", LIBPATH, argv[i]+3);
-							if (addinputmodules(libpath) < 0)
-							{
-						
-							}
-						}
-					}
-				}
+				libargs[libcount++] = i;
 			}
 		}
 		else
@@ -1054,6 +1050,36 @@ missingset missing;
 			/* need to explicitly set execute bits */
 			chmod(outputname, S_IREAD | S_IWRITE | S_IEXEC | S_IOREAD | S_IOEXEC );
 	}
+
+	/* add standard libs */
+	sprintf(libpath, "%s/%s", LIBPATH, "clibs");
+	addinputmodules(libpath);
+	sprintf(libpath, "%s/%s", LIBPATH, "cmathlib");
+	addinputmodules(libpath);
+	/* add specified libs */
+	for(i=0; i<libcount; i++)
+	{
+		char *libname = argv[libargs[i]]+3;
+		/* <cwd> */
+		sprintf(libpath, "./%s", libname);
+		if (addinputmodules(argv[i]+3) < 0)
+		{
+			/* <cwd>/lib */
+			sprintf(libpath, "lib/%s", libname);
+			if (addinputmodules(libpath) < 0)
+			{
+				/* system lib dir */
+				sprintf(libpath, "%s/%s", LIBPATH, libname);
+				if (addinputmodules(libpath) < 0)
+				{
+					fprintf(stderr, "%s: failed to find library\n", libname);
+					exit(-1);
+				}
+			}
+		}
+	}
+
+
 
 #ifndef LINKING
 	if (justcat == 0)
