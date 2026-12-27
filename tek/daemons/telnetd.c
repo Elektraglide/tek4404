@@ -16,7 +16,7 @@
 #ifdef TEK4404
 #ifndef __GNUC__
 #info telnetd
-#info Version 1.3
+#info Version 1.4
 #tstmp
 #endif
 
@@ -130,8 +130,10 @@ int istelnet;
 char ruser[32],rhost[32];
 char sessionname[64];
 
+/* Uniflex ptty buffers are 224 bytes, reading full 224 causes some kind of blocking */
+#define PTYMAX 220
 struct buffer {
-  unsigned char data[1024];     /* Uniflex ptty buffers are 256 bytes!! */
+  unsigned char data[1024];
   unsigned char *start;
   unsigned char *end;
 };
@@ -711,8 +713,8 @@ fprintf(console, "**Write master %d bytes\015\012", ts.bi.end - ts.bi.start);
             fprintf(console, "** TRY Read fdmaster %d bytes\015\012", sizeof(ts.bo.data));
 #endif
               /* Q: is there a bug in uniflex ptty buffering?  when reading max amount (224) a few times, select() then does not timeout..  */
-              n = (int)read(fdmaster, ts.bo.data, sizeof(ts.bo.data));
-#ifdef DEBUGCONSOLE
+            n = (int)read(fdmaster, ts.bo.data, PTYMAX);
+#ifdef DEBUG
             fprintf(console, "**Read fdmaster %d bytes\015\012", n);
 #endif
             if (n < 0)
