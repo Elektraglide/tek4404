@@ -455,7 +455,7 @@ int finaloffset;
   sym.segment = htons(segment);
   sym.len = htons(len);
   
-  if (verbose==2) fprintf(stderr,"%08.8x: %*s\n",finaloffset,len,name);
+  if (verbose==2) fprintf(stderr,"0x%08.8x: %*s\n",finaloffset,len,name);
   
 	write(out_fd, &sym, sizeof(symbolheader));
 	if (sym.len)
@@ -762,7 +762,7 @@ int out_fd, textstart, datastart, bssstart;
 					externalsymbol *es = symbolfind((rd + sizeof(rr)), ntohs(rr.len));
 					if (es)
 					{
-						if (verbose==2) fprintf(stderr, "%20s: resolved symbol for %s with symbol in %s@%08.8x\n", (rd + sizeof(rr)), input->srcfile, inputs[es->srcunit].srcfile, es->finaloffset);
+						if (verbose==2) fprintf(stderr, "%20s: resolved symbol for %s with symbol in %s@0x%08.8x\n", (rd + sizeof(rr)), input->srcfile, inputs[es->srcunit].srcfile, es->finaloffset);
 						addendoffset = es->finaloffset;
 					}
 					else
@@ -1301,11 +1301,11 @@ missingset missing;
 	}
   if (showmap)
   {
-    fprintf(stderr, "\nModule Map\nTEXT     DATA     BSS      MODULE NAME\n");
+    fprintf(stderr, "\nModule Map\nTEXT       DATA       BSS        MODULE NAME\n");
     for(i=0; i<inputcount; i++)
     {
       PH *header = (PH *)inputs[i].content;
-      fprintf(stderr, "%08.8x %08.8x %08.8x %s\n", ntohl(ph.textstart)+inputs[i].textoff, ntohl(ph.datastart)+inputs[i].dataoff, ntohl(ph.datastart)+ntohl(ph.datasize)+inputs[i].bssoff, inputs[i].srcfile);
+      fprintf(stderr, "0x%08.8x 0x%08.8x 0x%08.8x %s\n", ntohl(ph.textstart)+inputs[i].textoff, ntohl(ph.datastart)+inputs[i].dataoff, ntohl(ph.datastart)+ntohl(ph.datasize)+inputs[i].bssoff, inputs[i].srcfile);
     }
   }
 
