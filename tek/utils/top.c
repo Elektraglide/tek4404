@@ -343,12 +343,12 @@ while(1)
 		{
 			rc = lseek(pmem, 0, SEEK_CUR);
 			/* struct is TTYSIZ (0x2a) */
-      i = offsetof(struct kerntty, t_dev);
+			i = offsetof(struct kerntty, t_dev);
 			lseek(pmem, ntohl(atask.tstty) + i, 0);
 			read(pmem, &devnum, 2);
 			lseek(pmem, rc, SEEK_SET);
 			tty[0] = (devnum & 0x100) ? 'p' : 't';  /* PTYs begin at 0x100 */
-      devnum &= 0xff;
+			devnum &= 0xff;
 			tty[3] = '0' + (devnum / 10);
 			tty[4] = '0' + (devnum % 10);
 		}
@@ -475,6 +475,7 @@ while(1)
 						}
 
 						/* if we failed to get to TOS, skip cmdline parsing */
+						cmdline[0] = '\0';
 						if (!sp)
 						{
 							char cmdarg[32];
@@ -491,7 +492,6 @@ while(1)
 							mainenvp = ntohl(args[2]);
 							
 							remain = 22;
-              cmdline[0] = '\0';
 							for (i=0; i<mainargc; i++)
 							{
 								unsigned int stringvaddr;
