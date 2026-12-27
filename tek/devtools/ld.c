@@ -159,7 +159,7 @@ typedef struct
 } symbolbucket;
 
 /* 8 buckets */
-#define NUMBUCKETS 16
+#define NUMBUCKETS 32
 symbolbucket buckets[NUMBUCKETS];
 
 void symbolclear()
@@ -615,6 +615,7 @@ int findworkingset()
 			if (verbose==2) fprintf(stderr, "%s: unreferenced\n",inputs[i].srcfile);
 			free(inputs[i].content);
 			inputcount--;
+			/* FIXME: can we change order? */
 			for(j=i; j<inputcount; j++)
 			{
 				inputs[j] = inputs[j+1];
@@ -936,7 +937,7 @@ missingset missing;
 		{
 			if (argv[i][1] == '?')
 			{
-        printf("aload +map [+reloc] [+strip] [+verbose] +o=<filename> +l<libname>\n");
+        printf("ld +map [+reloc] [+strip] [+verbose] +o=<filename> files +l<libname>\n");
 				printf("Concatenates relocatable object files (.r) into a single file\n");
 				printf("Symbols and relocation records are rebased.\n");
 				printf("In addition, for a full link, aload also performs:\n");
