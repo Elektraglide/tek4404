@@ -382,6 +382,13 @@ int len;
 		}
 		missing->members[missing->lastentry] = hval;
 		missing->lastentry++;
+		
+		if (missing->lastentry > 32)
+		{
+			fprintf(stderr, "too many errors\n");
+			exit(-3);
+		}
+
 		return 1;
 }
 
