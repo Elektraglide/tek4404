@@ -222,7 +222,7 @@ int finaloffset;
   
 	if (len > 0)
 	{
-		if (verbose==2) fprintf(stderr, "%08.8x: %.*s: symbol from %s\n", finaloffset, len, name, inputs[unit].srcfile);
+		if (verbose==2) fprintf(stderr, "0x%08.8x: %.*s: symbol from %s\n", finaloffset, len, name, inputs[unit].srcfile);
 	
 		/* generate a hash for this string */
 		/* Larson hash */
