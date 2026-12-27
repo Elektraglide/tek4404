@@ -47,6 +47,11 @@ int *symbolsize;
 	}
 
 	symbols = (char *)malloc(ntohl(header.symbolsize));
+	if (symbols == NULL)
+	{
+		fprintf(stderr, "getsymbols: failed to malloc(%d)\n", ntohl(header.symbolsize));
+		return 0;
+	}
 	lseek(boot, headersize + ntohl(header.textsize) + ntohl(header.datasize) + ntohl(header.relocsize), 0);
 	rc = read(boot, symbols, ntohl(header.symbolsize));
 	close(boot);
