@@ -76,9 +76,12 @@ time_t totaltime,starttime;
 void timing(fmt)
 char *fmt;
 {
-	fprintf(stderr,"\033[32mTIMING: ");
-	fprintf(stderr, fmt, time(NULL) - starttime);
-	fprintf(stderr,"\033[0m");
+	if (verbose==2)
+	{
+		fprintf(stderr,"\033[32mTIMING: ");
+		fprintf(stderr, fmt, time(NULL) - starttime);
+		fprintf(stderr,"\033[0m");
+	}
 }
 
 /* should be the date the concat was created... */
