@@ -10,8 +10,6 @@
   
 #include "ph.h"
 
-#define LINKING
-
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
@@ -440,7 +438,7 @@ short kind;
         if (verbose==2)
         {
           if (!ismember(results, es->srcunit))
-            fprintf(stderr, "%.*s references %s:%s\n", depth, "  ", inputs[es->srcunit].srcfile, name);
+            fprintf(stderr, "%.*s  %s references %s\n", depth, "  ", name, inputs[es->srcunit].srcfile);
         }
         
         if (es->srcunit != unitid)
@@ -765,7 +763,6 @@ int out_fd, textstart, datastart, bssstart;
 					break;
 			}
 
-#ifdef LINKING
 			if (justcat == 0)
 			{
 				/* resolve external to internal */
@@ -785,7 +782,6 @@ int out_fd, textstart, datastart, bssstart;
 					}
 				}
 			}
-#endif
 
 			/* relocation for which segment; NB addend is relative to in-file sections not in-memory address */
 			addend = NULL;
@@ -1088,18 +1084,6 @@ missingset missing;
 	if (inputcount == 0)
 		exit(0);
 
-	if (outputname[0])
-	{
-			out_fd = creat(outputname, S_IREAD | S_IWRITE);
-			if (out_fd < 0)
-			{
-				fprintf(stderr, "%s: output file failed: %s\n", outputname, strerror(errno));
-				return 0;
-			}
-			/* need to explicitly set execute bits */
-			chmod(outputname, S_IREAD | S_IWRITE | S_IEXEC | S_IOREAD | S_IOEXEC );
-	}
-
 	/* add standard libs */
 	sprintf(libpath, "%s/%s", LIBPATH, "clibs");
 	addinputmodules(libpath);
@@ -1128,21 +1112,10 @@ missingset missing;
 		}
 	}
 
-
-
-#ifndef LINKING
-	if (justcat == 0)
-	{
-		printf("linking unsupported\n");
-		exit(-6);
-	}
-#endif
-
 	/* one off initialization */
 	missing.lastentry = 0;
 	buckets[0].symbols = NULL;
 	totaltime =
-#ifdef LINKING
 	starttime = time(NULL);
 	/* gather all symbols so we can see what is actually referenced */
 	symbolclear();
@@ -1195,7 +1168,20 @@ missingset missing;
     
 	}
 	if (verbose) fprintf(stderr, "linking %d compile units\n", inputcount);
-#endif
+
+	/* create output file */
+	if (outputname[0])
+	{
+			out_fd = creat(outputname, S_IREAD | S_IWRITE);
+			if (out_fd < 0)
+			{
+				fprintf(stderr, "%s: output file failed: %s\n", outputname, strerror(errno));
+				return 0;
+			}
+			/* need to explicitly set execute bits */
+			chmod(outputname, S_IREAD | S_IWRITE | S_IEXEC | S_IOREAD | S_IOEXEC );
+	}
+
 
 	/* setup header type based on if this a simple concat or a full link */
 	memset(&ph, 0, sizeof(ph));
@@ -1206,19 +1192,16 @@ missingset missing;
 	ph.namesize = htons(strlen(basename(outputname)));
 	if (justcat == 0)
 	{
-		ph.flags = htons(0x8040); /* valid xfer + xfer TEXT */
-		ph.xferaddress = htonl(0x00000000);
 		/* keep invoking commandline */
 		ph.commentsize = htons(comment(argc, argv));
 	}
 	write(out_fd, &ph, sizeof(ph));
 
-	/* place sections */
+	/* layout space for sections in output file */
 	starttime = time(NULL);
   round_and_concat_sections(&ph, out_fd);
 	timing("concat: %d\n");
 
-#ifdef LINKING
 	/* if this is a full link, we want addresses, not relative offsets */
 	if (justcat == 0)
 	{
@@ -1258,7 +1241,6 @@ missingset missing;
 			ph.xferaddress = htonl(rootsymbol->finaloffset);
 		}
 	}
-#endif
 
 	/* rebase reloc records and resolve external symbols */
 	starttime = time(NULL);
