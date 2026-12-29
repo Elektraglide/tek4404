@@ -215,7 +215,7 @@ unsigned int makehash(name, len)
 char *name;
 int len;
 {
-	unsigned int hval;
+	unsigned int hval,tmp;
 
 	/* generate a hash for this string */
 	/* Larson hash */
@@ -223,7 +223,12 @@ int len;
 	while(len--)
 	{
 		/* times 101 */
-		hval = (hval<<6)+(hval<<5)+(hval<<2) + hval;
+		tmp = hval;
+		hval = (hval << 2);
+		hval += (hval << 3);
+		hval += (hval << 1);
+		hval += tmp;
+/*		hval = (hval << 6) + (hval << 5) + (hval << 2) + hval;*/
 		hval ^= (unsigned int)*name++;
 	}
 
