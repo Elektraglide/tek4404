@@ -68,6 +68,7 @@ typedef struct {
 } catalogentry;
 
 /* cmd line options */
+int reportperf = 0;
 int verbose = 0;
 int stripsymbols = 0;
 int justcat = 0;
@@ -76,7 +77,7 @@ time_t totaltime,starttime;
 void timing(fmt)
 char *fmt;
 {
-	if (verbose==2)
+	if (reportperf)
 	{
 		fprintf(stderr,"\033[32mTIMING: ");
 		fprintf(stderr, fmt, time(NULL) - starttime);
@@ -1031,6 +1032,9 @@ missingset missing;
 				printf("External symbols are resolved to absolute addresses\n");
 				exit(0);
 			}
+			else
+			if (argv[i][1] == 'p')
+				reportperf = 1;
 			else
 			if (argv[i][1] == 'r')
 				justcat = 1;
