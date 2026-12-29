@@ -101,7 +101,7 @@ int rcslog()
   return strlen(rcs);
 }
 
-char cmdline[4096];
+char cmdline[1024];
 int comment(argc, argv)
 int argc;
 char **argv;
@@ -144,7 +144,8 @@ typedef struct
 	int textoff,dataoff,bssoff;
 	int rounded_textsize,rounded_datasize,rounded_bsssize;
 	int used;
-
+	unsigned int *symbolhashes;
+	unsigned int *relochashes;
 } compileunit;
 
 #define MAXINPUTS 512
@@ -209,33 +210,38 @@ int symbolcount()
 #define HASH_INIT (0x811c9dc5)
 #define HASH_PRIME (0x01000193)
 
-int symboladd(unit, name, len, segment, finaloffset)
-int unit;
+unsigned int makehash(name, len)
 char *name;
 int len;
+{
+	unsigned int hval;
+
+	/* generate a hash for this string */
+	/* Larson hash */
+	hval = HASH_INIT;
+	while(len--)
+	{
+		/* times 101 */
+		hval = (hval<<6)+(hval<<5)+(hval<<2) + hval;
+		hval ^= (unsigned int)*name++;
+	}
+
+	return hval;
+}
+
+
+int symboladd(unit, hval, segment, finaloffset)
+int unit;
+unsigned int hval;
 int segment;
 int finaloffset;
 {
-	unsigned int hval;
 	symbolbucket *abucket;
 	register int i;
 	register externalsymbol *sptr;
 	int exists = 0;
   
-	if (len > 0)
 	{
-		if (verbose==2) fprintf(stderr, "0x%08.8x: %.*s: symbol from %s\n", finaloffset, len, name, inputs[unit].srcfile);
-	
-		/* generate a hash for this string */
-		/* Larson hash */
-    hval = HASH_INIT;
-    while(len--)
-    {
-			/* times 101 */
-			hval = (hval<<6)+(hval<<5)+(hval<<2) + hval;
-      hval ^= (unsigned int)*name++;
-    }
-
 		/* which bucket are we using? */
 		abucket = &buckets[hval & (NUMBUCKETS-1)];
 		
@@ -266,7 +272,7 @@ int finaloffset;
 			abucket->symbols = (externalsymbol *)realloc(abucket->symbols, sizeof(externalsymbol) * abucket->symbolmax);
       if (abucket->symbols == NULL)
       {
-        fprintf(stderr, "symboladd: realloc(%d) fail\n", abucket->symbols, sizeof(externalsymbol) * abucket->symbolmax);
+        fprintf(stderr, "symboladd: realloc(%d) fail\n", sizeof(externalsymbol) * abucket->symbolmax);
         exit(-2);
       }
 		}
@@ -275,27 +281,14 @@ int finaloffset;
 	return exists;
 }
 
-externalsymbol *symbolfind(name, len)
-char *name;
-int len;
+externalsymbol *symbolfind(hval)
+unsigned int hval;
 {
-	unsigned int hval;
 	symbolbucket *abucket;
 	register int i;
 	register externalsymbol *sptr;
 
-	if (len > 0)
 	{
-		/* generate a hash for this string */
-		/* Larson hash */
-    hval = HASH_INIT;
-    while(len--)
-    {
-			/* times 101 */
-			hval = (hval<<6)+(hval<<5)+(hval<<2) + hval;
-			hval ^= (unsigned int)*name++;
-		}
-
 		/* which bucket are we using? */
 		abucket = &buckets[hval & (NUMBUCKETS-1)];
 
@@ -307,6 +300,7 @@ int len;
 			sptr++;
 		}
 	}
+
 	return 0;
 }
 
@@ -408,6 +402,7 @@ int depth;
 PH *header;
 char *rd,*endrd;
 short kind;
+unsigned int *hptr;
 
 	/* append unitid */
 	if (!addmember(results, unitid))
@@ -418,14 +413,15 @@ short kind;
 
 	if (verbose==2) fprintf(stderr, "%.*s searching %s\n", depth, "  ", inputs[unitid].srcfile);
   depth++;
-  
+
+	hptr = inputs[unitid].relochashes;
   rd = inputs[unitid].relocs;
 	endrd = rd + ntohl(header->relocsize);
 	while(rd < endrd)
 	{
 		relocheader rr;
 
-		/* aligned for m68k */		
+		/* aligned for m68k */
 		memcpy(&rr, rd, sizeof(rr));
 
 		kind = ntohs(rr.kind);
@@ -436,7 +432,7 @@ short kind;
       char *name = (char *)(rd + sizeof(rr));
       
       /* lookup symbol */
-      externalsymbol *es = symbolfind(name,ntohs(rr.len));
+      externalsymbol *es = symbolfind(*hptr);
       if (es)
       {
         if (verbose==2)
@@ -452,6 +448,7 @@ short kind;
 
     rd += sizeof(rr);
     rd += ntohs(rr.len);
+    hptr++;
 	}
 }
 
@@ -479,6 +476,134 @@ int finaloffset;
 	bytes += ntohs(sym.len);
 
 	return bytes;
+}
+
+unsigned int *hash_reloc_names(i)
+int i;
+{
+	unsigned int *hashes,*hptr;
+	char *rd,*endrd;
+	PH *header = (PH *)inputs[i].content;
+	int c, d;
+
+	if (ntohl(header->relocsize) == 0)
+		return NULL;
+
+	/* walk to find number of entries */
+	c = 0;
+	rd = inputs[i].relocs;
+	endrd = rd + ntohl(header->relocsize);
+	while(rd < endrd)
+	{
+		short len;
+		unsigned char *plen = (unsigned char *)&(((relocheader *)rd)->len);
+		
+		/* can be on odd address */
+		len = (plen[0] << 8) | plen[1];
+		
+		rd += sizeof(relocheader);
+		rd += len;
+
+		c++;
+	}
+
+	c *= sizeof(int);
+	hashes = (unsigned int *)malloc(c);
+	if (hashes == NULL)
+	{
+			fprintf(stderr, "hash_reloc_names: malloc(%d) failed for %s\n", (ntohl(header->relocsize) / (sizeof(relocheader)+4)) * 4, inputs[i].srcfile);
+			exit(-2);
+	}
+	hptr = hashes;
+	
+	rd = inputs[i].relocs;
+	endrd = rd + ntohl(header->relocsize);
+	while(rd < endrd)
+	{
+		char *name;
+		short len;
+		unsigned int hval;
+		unsigned char *plen = (unsigned char *)&(((relocheader *)rd)->len);
+		
+		/* can be on odd address */
+		len = (plen[0] << 8) | plen[1];
+		
+		name = rd+sizeof(relocheader);
+		
+		/* generate a hash for this string */
+		hval = makehash(name, len);
+		
+		*hptr++ = hval;
+
+		rd += sizeof(relocheader);
+		rd += len;
+	}
+
+	return hashes;
+}
+
+unsigned int *hash_symbol_names(i)
+int i;
+{
+	unsigned int *hashes,*hptr;
+	char *sdata,*endsd;
+	PH *header = (PH *)inputs[i].content;
+	int c, d;
+	
+	if (ntohl(header->symbolsize) == 0)
+		return NULL;
+
+	/* walk to find number of entries */
+	c = 0;
+	sdata = inputs[i].symbols;
+	endsd = sdata + ntohl(header->symbolsize);
+	while(sdata < endsd)
+	{
+		short len;
+		unsigned char *plen = (unsigned char *)&(((symbolheader *)sdata)->len);
+		
+		/* can be on odd address */
+		len = (plen[0] << 8) | plen[1];
+		
+		sdata += sizeof(symbolheader);
+		sdata += len;
+
+		c++;
+	}
+
+	c *= sizeof(int);
+	hashes = (unsigned int *)malloc(c);
+	if (hashes == NULL)
+	{
+			fprintf(stderr, "hash_symbol_names: malloc(%d) failed for %s\n", (ntohl(header->symbolsize) / (sizeof(symbolheader)+4)) * 4, inputs[i].srcfile);
+			exit(-2);
+	}
+	hptr = hashes;
+	
+	sdata = inputs[i].symbols;
+	endsd = sdata + ntohl(header->symbolsize);
+	while(sdata < endsd)
+	{
+		char *name;
+		short len;
+		unsigned int hval;
+		unsigned char *plen = (unsigned char *)&(((symbolheader *)sdata)->len);
+		
+		/* can be on odd address */
+		len = (plen[0] << 8) | plen[1];
+		
+		name = sdata+sizeof(symbolheader);
+		
+		/* generate a hash for this string */
+		hval = makehash(name, len);
+		
+		*hptr++ = hval;
+
+		sdata += sizeof(symbolheader);
+		sdata += len;
+	}
+		
+	return hashes;
 }
 
 int addinputmodules(filename)
@@ -563,6 +688,11 @@ char *filename;
 			}
 			memset(inputs[inputcount].srcfile, 0, sizeof(inputs[inputcount].srcfile));
 			memcpy(inputs[inputcount].srcfile, unitname, namelen);
+
+			/* cache hashed symbols */
+			inputs[inputcount].relochashes = hash_reloc_names(inputcount);
+			inputs[inputcount].symbolhashes = hash_symbol_names(inputcount);
+
 			if (verbose==2) fprintf(stderr, "added text:%8.8x data:%8.8lx %s\n", ntohl(header.textsize), ntohl(header.datasize), inputs[inputcount].srcfile);
 			inputcount++;
 			if (inputcount >= MAXINPUTS)
@@ -583,7 +713,7 @@ int findworkingset()
   int i,j,culled;
   unsigned short mask;
   
-	rootsymbol = symbolfind(ENTRYPOINT,ENTRYPOINTLEN);
+	rootsymbol = symbolfind(makehash(ENTRYPOINT,ENTRYPOINTLEN));
 	if (rootsymbol)
 	{
 		set depends;
@@ -626,6 +756,9 @@ int findworkingset()
 		/* is it never referenced? */
 		if (inputs[i].used == 0)
 		{
+			/* these can be NULL if no relocs or symbols */
+			if (inputs[i].relochashes) free(inputs[i].relochashes);
+			if (inputs[i].symbolhashes) free(inputs[i].symbolhashes);
 			free(inputs[i].content);
 			inputs[i].content = NULL;
 			
@@ -729,6 +862,7 @@ int out_fd, textstart, datastart, bssstart;
   
 	for(i=0; i<inputcount; i++, input++)
 	{
+		unsigned int *hptr;
 		char *rd,*endrd;
 		PH *header = (PH *)input->content;
 
@@ -737,6 +871,7 @@ int out_fd, textstart, datastart, bssstart;
 			continue;
 			
 		/* update every reloc record */
+		hptr = input->relochashes;
 		rd = input->relocs;
 		endrd = rd + ntohl(header->relocsize);
 		while(rd < endrd)
@@ -773,7 +908,7 @@ int out_fd, textstart, datastart, bssstart;
 				if (kind & 0x8000)
 				{
 					/* lookup final offset */
-					externalsymbol *es = symbolfind((rd + sizeof(rr)), ntohs(rr.len));
+					externalsymbol *es = symbolfind(*hptr);
 					if (es)
 					{
 						if (verbose==2) fprintf(stderr, "%20s: resolved symbol for %s with symbol in %s@0x%08.8x\n", (rd + sizeof(rr)), input->srcfile, inputs[es->srcunit].srcfile, es->finaloffset);
@@ -818,7 +953,8 @@ int out_fd, textstart, datastart, bssstart;
 
 			rd += sizeof(relocheader);
 			rd += ntohs(rr.len);
-
+			hptr++;
+			
 			/* counting records */
 			n++;
 		}
@@ -870,6 +1006,7 @@ int out_fd, textstart, datastart, bssstart;
 #endif
 		for(i=0; i<inputcount; i++)
 		{
+			unsigned int *hptr;
 			char *sdata,*endsd;
 			PH *header = (PH *)inputs[i].content;
 
@@ -877,6 +1014,7 @@ int out_fd, textstart, datastart, bssstart;
 			if (!header)
 				continue;
 				
+			hptr = inputs[i].symbolhashes;
       sdata = inputs[i].symbols;
       endsd = sdata + ntohl(header->symbolsize);
       while(sdata < endsd)
@@ -915,7 +1053,7 @@ int out_fd, textstart, datastart, bssstart;
           }
       
           /* only if we have not seen it before */
-          if (!symboladd(i, name, ntohs(sym.len), ntohs(sym.segment), ntohl(sym.offset)))
+          if (!symboladd(i, *hptr, ntohs(sym.segment), ntohl(sym.offset)))
           {
             n++;
 
@@ -931,6 +1069,7 @@ int out_fd, textstart, datastart, bssstart;
   
         sdata += sizeof(symbolheader);
         sdata += ntohs(sym.len);
+        hptr++;
       }
     }
   }
@@ -949,13 +1088,15 @@ int textstart,datastart,bssstart;
 	symbolclear();
 	for(i=0; i<inputcount; i++)
 	{
+		unsigned int *hptr;
 		char *sdata,*endsd;
 		PH *header = (PH *)inputs[i].content;
 
 		/* has it been culled? */
 		if (!header)
 			continue;
-			
+
+		hptr = inputs[i].symbolhashes;
 		sdata = inputs[i].symbols;
 		endsd = sdata + ntohl(header->symbolsize);
 		while(sdata < endsd)
@@ -981,10 +1122,11 @@ int textstart,datastart,bssstart;
 					break;
 			}
 			
-			symboladd(i, (char *)(sdata+sizeof(sym)), ntohs(sym.len), ntohs(sym.segment), finaloffset);
+			symboladd(i, *hptr, ntohs(sym.segment), finaloffset);
    
 		  sdata += sizeof(symbolheader);
 		  sdata += ntohs(sym.len);
+		  hptr++;
 		}
 	}
 }
@@ -1128,13 +1270,15 @@ missingset missing;
 	symbolclear();
 	for(i=0; i<inputcount; i++)
 	{
+		unsigned int *hptr;
 		char *sdata,*endsd;
 		PH *header = (PH *)inputs[i].content;
     
 		/* has it been culled? */
 		if (!header)
 			continue;
-			
+		
+		hptr = inputs[i].symbolhashes;
     sdata = inputs[i].symbols;
     endsd = sdata + ntohl(header->symbolsize);
     while(sdata < endsd)
@@ -1145,7 +1289,7 @@ missingset missing;
       memcpy(&sym, sdata, sizeof(sym));
 
       /* we dont care about finaloffsets, just gathering all symbols */
-      if (symboladd(i, (char *)(sdata+sizeof(sym)), ntohs(sym.len), ntohs(sym.segment), 0))
+      if (symboladd(i, *hptr, ntohs(sym.segment), 0))
       {
         fprintf(stderr, "%.*s: duplicate symbol from %s\n", ntohs(sym.len), (char *)(sdata+sizeof(sym)), inputs[i].srcfile);
       }
@@ -1153,15 +1297,16 @@ missingset missing;
       /* tek-cc gets this expression wrong as a combined add.. */
       sdata += sizeof(symbolheader);
       sdata += ntohs(sym.len);
+      hptr++;
     }
 	}
 	timing("gather symbols: %d\n");
 
 	/* adding predefined loader symbols */
-	symboladd(0, "$$syscall", 9, SEGABS, 0);
-	symboladd(0, "ETEXT", 5, SEGTEXT, 0);
-	symboladd(0, "EDATA", 5, SEGDATA, 0);
-	symboladd(0, "END", 3, SEGBSS, 0);
+	symboladd(0, makehash("$$syscall", 9), SEGABS, 0);
+	symboladd(0, makehash("ETEXT", 5), SEGTEXT, 0);
+	symboladd(0, makehash("EDATA", 5), SEGDATA, 0);
+	symboladd(0, makehash("END", 3), SEGBSS, 0);
 	if (verbose) fprintf(stderr, "found %d unique symbols\n", symbolcount());
 	
 	if (justcat == 0)
@@ -1231,10 +1376,10 @@ missingset missing;
 	/* adding predefined loader symbols */
   /* this is an ABS symbol for trap#15 instruction used for kernel calls */
   /* The trap instruction is 16-bits so we shift this up to effect the hiword */
-	symboladd(0, "$$syscall", 9, SEGABS, 0x4e4f0000);
-	symboladd(0, "ETEXT", 5, SEGTEXT, ntohl(ph.textstart) + ntohl(ph.textsize));
-	symboladd(0, "EDATA", 5, SEGDATA, ntohl(ph.datastart) + ntohl(ph.datasize));
-	symboladd(0, "END", 3, SEGBSS, bssstart + ntohl(ph.bsssize));
+	symboladd(0, makehash("$$syscall", 9), SEGABS, 0x4e4f0000);
+	symboladd(0, makehash("ETEXT", 5), SEGTEXT, ntohl(ph.textstart) + ntohl(ph.textsize));
+	symboladd(0, makehash("EDATA", 5), SEGDATA, ntohl(ph.datastart) + ntohl(ph.datasize));
+	symboladd(0, makehash("END", 3), SEGBSS, bssstart + ntohl(ph.bsssize));
 	if (verbose) fprintf(stderr, "using %d unique symbols\n", symbolcount());
 
 	/* if this is a full link, we want a xfer address */
