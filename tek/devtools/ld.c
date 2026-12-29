@@ -108,7 +108,8 @@ char **argv;
 {
 int i;
 
-	cmdline[0] = '\0';
+	strcpy(cmdline, "created with: ");
+	
 	for(i=1; i<argc; i++)
 	{
 		strcat(cmdline, argv[i]);
