@@ -616,7 +616,7 @@ int addinputmodules(filename)
 char *filename;
 {
 	PH header;
-	char *unitname;
+	char unitname[64];
 	int namelen;
 	int fd, n;
 	
