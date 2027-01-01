@@ -259,7 +259,8 @@ int finaloffset;
       /* fallthru to update any fields */
       if (sptr->namehash == hval)
       {
-        exists = 1;
+				/* so we can find previous defn */
+        exists = -1 - sptr->srcunit;
         break;
       }
       sptr++;
@@ -1279,6 +1280,7 @@ missingset missing;
 	symbolclear();
 	for(i=0; i<inputcount; i++)
 	{
+		int result;
 		unsigned int *hptr;
 		char *sdata,*endsd;
 		PH *header = (PH *)inputs[i].content;
@@ -1298,9 +1300,10 @@ missingset missing;
       memcpy(&sym, sdata, sizeof(sym));
 
       /* we dont care about finaloffsets, just gathering all symbols */
-      if (symboladd(i, *hptr, ntohs(sym.segment), 0))
+      result = symboladd(i, *hptr, ntohs(sym.segment), 0);
+      if (result)
       {
-        fprintf(stderr, "%.*s: duplicate symbol from %s\n", ntohs(sym.len), (char *)(sdata+sizeof(sym)), inputs[i].srcfile);
+        fprintf(stderr, "%.*s: duplicate symbol in %s (originally %s)\n", ntohs(sym.len), (char *)(sdata+sizeof(sym)), inputs[i].srcfile, inputs[-result-1].srcfile);
       }
 
       /* tek-cc gets this expression wrong as a combined add.. */
