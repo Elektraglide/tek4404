@@ -102,7 +102,7 @@ char *typename;
   fprintf(stderr, "minpage = %d maxpage = %d stack = %d\n", ntohs(ph.minpage),ntohs(ph.maxpage),ntohs(ph.stacksize));
 
 	// header size differs
-	uint32_t headersize = 0x40;
+	uint32_t headersize = sizeof(ph);
 	if (ph.magic[1] & 0x20)
 	{
 		fprintf(stderr,"demand-loaded (.text)\n");
@@ -239,7 +239,7 @@ char *typename;
   n -= ntohs(ph.namesize);
   n -= ntohs(ph.rcssize);  	// if (ph.rcssize) n--;  // appears to not include terminating \0
   n -= ntohl(ph.symbolsize);
-  n -= ntohl(ph.relocsize);
+ // n -= ntohl(ph.relocsize);
   
   fprintf(stderr, "symbolstart = %08X\n", n);
   lseek(fd, n, SEEK_SET);
@@ -306,15 +306,15 @@ char *typename;
         break;
       case SEGTEXT:
         typename = "TEXT";
-        n = 0;
+        n = 1 ;								// why are section indexes 1-based?
         break;
       case SEGDATA:
         typename = "DATA";
-        n = 1;
+        n = 2;
         break;
       case SEGBSS:
         typename = "BSS";
-        n = 2;
+        n = 3;
         break;
 			default:
 				fprintf(stderr, "**** UNKNOWN SEGMENT: %4.4x\n",sym.segment);
