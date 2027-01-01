@@ -1242,11 +1242,6 @@ missingset missing;
 	if (inputcount == 0)
 		exit(0);
 
-	/* add standard libs */
-	sprintf(libpath, "%s/%s", LIBPATH, "clibs");
-	addinputmodules(libpath);
-	sprintf(libpath, "%s/%s", LIBPATH, "cmathlib");
-	addinputmodules(libpath);
 	/* add specified libs */
 	for(i=0; i<libcount; i++)
 	{
@@ -1269,6 +1264,11 @@ missingset missing;
 			}
 		}
 	}
+	/* add standard libs */
+	sprintf(libpath, "%s/%s", LIBPATH, "clibs");
+	addinputmodules(libpath);
+	sprintf(libpath, "%s/%s", LIBPATH, "cmathlib");
+	addinputmodules(libpath);
 
 	/* one off initialization */
 	missing.lastentry = 0;
