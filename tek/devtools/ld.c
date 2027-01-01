@@ -680,26 +680,29 @@ char *filename;
 			inputs[inputcount].used = 0;
 			
 			/* do we have a name for this unit? */
-			unitname = basename(filename);
-			namelen = strlen(unitname);
+			strcpy(unitname, basename(filename));
 			if (ntohs(header.namesize))
 			{
+				char modname[32];
+
 				namelen = ntohs(header.namesize);
-				unitname = inputs[inputcount].content + n - namelen;
+				memcpy(modname, inputs[inputcount].content + n - namelen, namelen);
+				modname[namelen] = '\0';
+
+				if (strcmp(unitname, modname))
+				{
+					/* append submod name */
+					strcat(unitname, "::");
+					strcat(unitname, modname);
+				}
 			}
-			if (*unitname == '\0')
-			{
-				unitname++;
-				namelen--;
-			}
-			memset(inputs[inputcount].srcfile, 0, sizeof(inputs[inputcount].srcfile));
-			memcpy(inputs[inputcount].srcfile, unitname, namelen);
+			strcpy(inputs[inputcount].srcfile, unitname);
 
 			/* cache hashed symbols */
 			inputs[inputcount].relochashes = hash_reloc_names(inputcount);
 			inputs[inputcount].symbolhashes = hash_symbol_names(inputcount);
 
-			if (verbose==2) fprintf(stderr, "added text:%8.8x data:%8.8lx %s\n", ntohl(header.textsize), ntohl(header.datasize), inputs[inputcount].srcfile);
+			if (verbose==3) fprintf(stderr, "added text:%8.8x data:%8.8lx %s\n", ntohl(header.textsize), ntohl(header.datasize), inputs[inputcount].srcfile);
 			inputcount++;
 			if (inputcount >= MAXINPUTS)
 			{
